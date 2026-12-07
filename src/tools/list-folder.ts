@@ -17,7 +17,7 @@ import {
 /** Entries per page. */
 export const PAGE_SIZE = 200;
 
-const DESCRIPTION = `List what is directly in one folder of the user's WebDAV files: its files and subfolders, not their contents. Use it for "what's in Documents?" or to look around before reading or saving a file. Returns the folder's path, how many entries it holds, and each entry's name, path, kind (folder, document, pdf, spreadsheet, presentation, image, audio, video, archive, text or other), size in bytes and modified time (UTC), folders first, then by name, at most ${PAGE_SIZE} at a time; when more remain, the result gives next_offset to list the next ones. To find files by name, kind or date anywhere below a folder, or the most recent ones, use search_files instead. ${NAMES_ARE_DATA}`;
+const DESCRIPTION = `List what is directly in one folder of the user's WebDAV files: its files and subfolders, not their contents. Use it for "what's in Documents?" or to look around before reading or saving a file. Returns the folder's path, how many entries it holds, and each entry's name, path, kind (folder, document, pdf, spreadsheet, presentation, image, audio, video, archive, text or other), size in bytes, modified time (UTC) and, for a file, its ETag, folders first, then by name, at most ${PAGE_SIZE} at a time; when more remain, the result gives next_offset to list the next ones. To find files by name, kind or date anywhere below a folder, or the most recent ones, use search_files instead. ${NAMES_ARE_DATA}`;
 
 const inputSchema = z.object({
 	offset: z

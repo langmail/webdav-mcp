@@ -114,7 +114,9 @@ export const existingOf = (entry: Entry): Existing => ({
 });
 
 /** The counts of each status, for the line above the per-path results. */
-export function countOf(outcomes: Outcome[]): Record<string, number> {
+export function countOf(
+	outcomes: readonly { status: string }[]
+): Record<string, number> {
 	const counts: Record<string, number> = {};
 	for (const { status } of outcomes) {
 		counts[status] = (counts[status] ?? 0) + 1;
@@ -126,11 +128,11 @@ export function countOf(outcomes: Outcome[]): Record<string, number> {
  * `run` for each item, one after the other, so two items with the same name
  * in one batch end as one done and one conflict rather than racing.
  */
-export const inOrder = <T>(
+export const inOrder = <T, R = Outcome>(
 	items: readonly T[],
-	run: (item: T) => Promise<Outcome>
-): Promise<Outcome[]> =>
-	items.reduce<Promise<Outcome[]>>(
+	run: (item: T) => Promise<R>
+): Promise<R[]> =>
+	items.reduce<Promise<R[]>>(
 		async (done, item) => [...(await done), await run(item)],
 		Promise.resolve([])
 	);

@@ -1,13 +1,8 @@
 // save_file: saves a new file, from text the agent wrote or from a file on
 // this computer, without ever replacing one that is there.
 
-import { createReadStream } from "node:fs";
-import { access, constants, stat } from "node:fs/promises";
-import { basename } from "node:path";
-import { Readable } from "node:stream";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { localPath, refuseHiddenTarget } from "../local.js";
 import { normalizePath } from "../paths.js";
 import type { Webdav } from "../webdav.js";
 import { WebdavError } from "../webdav.js";
@@ -16,10 +11,11 @@ import {
 	entryAt,
 	errorResult,
 	failure,
-	itemWithEtag,
 	jsonResult,
 	parentOf,
+	toItem,
 } from "./result.js";
+import { NOT_ONE_SOURCE, sourceOf } from "./upload.js";
 
 const DESCRIPTION = `Save a new file in the user's WebDAV files: text you wrote (a report, notes, a summary, CSV or Markdown) or a file from this computer. Use it for "save these notes as Notes/2026-12-07.md" or "put ~/Desktop/scan.pdf in my Receipts folder". Pass the path to save to and exactly one of text or localFile; a local file put in a folder keeps its name, and it is sent straight from disk, so its bytes never pass through the conversation. It never replaces anything: if a file or folder already has that path it refuses and nothing changes (to replace a file, use replace_file if it is in your tool list, or save under another name), and if the folder to save into is missing it refuses too, and you can create it with create_folder and save again. Returns the saved file's path, kind, size, modified time and ETag. To copy a file from the WebDAV server to this computer, use download_file instead.`;
 
@@ -43,51 +39,6 @@ const inputSchema = z.object({
 		),
 });
 
-/** What the PUT sends: a body (a fresh stream per redirect) and its headers. */
-async function sourceOf(args: z.infer<typeof inputSchema>): Promise<
-	| {
-			body: () => BodyInit;
-			headers: Record<string, string>;
-			name?: string;
-			size: number;
-	  }
-	| { error: string }
-> {
-	if (args.localFile === undefined) {
-		const text = args.text ?? "";
-		return {
-			body: () => text,
-			headers: { "Content-Type": "text/plain; charset=utf-8" },
-			size: Buffer.byteLength(text),
-		};
-	}
-	const file = localPath(args.localFile);
-	const stats = await stat(file).catch(() => undefined);
-	if (!stats?.isFile()) {
-		return {
-			error: `${file} is not a file on this computer${stats?.isDirectory() ? " but a folder" : ""}. Nothing was saved. Check the path.`,
-		};
-	}
-	await refuseHiddenTarget(file);
-	const readable = await access(file, constants.R_OK).then(
-		() => true,
-		() => false
-	);
-	if (!readable) {
-		return {
-			error: `${file} cannot be read by the user this server runs as. Nothing was saved.`,
-		};
-	}
-	return {
-		body: () => Readable.toWeb(createReadStream(file)) as ReadableStream,
-		// Without a length the body goes out chunked, which some servers and
-		// proxies refuse for PUT.
-		headers: { "Content-Length": String(stats.size) },
-		name: basename(file),
-		size: stats.size,
-	};
-}
-
 const exists = (path: string): string =>
 	`${path} already exists. Nothing was changed: save_file never replaces a file. To replace it, use replace_file if it is in your tool list; to keep both, save under another name.`;
 
@@ -96,9 +47,7 @@ export async function saveFile(
 	args: z.infer<typeof inputSchema>
 ): Promise<CallToolResult> {
 	if ((args.text === undefined) === (args.localFile === undefined)) {
-		return errorResult(
-			"Pass exactly one of text (content you wrote) or localFile (a file on this computer). Nothing was saved."
-		);
+		return errorResult(NOT_ONE_SOURCE);
 	}
 	try {
 		const given = normalizePath(args.path);
@@ -147,9 +96,7 @@ export async function saveFile(
 			throw error;
 		}
 		const saved = await entryAt(webdav, path).catch(() => undefined);
-		return jsonResult(
-			saved ? itemWithEtag(saved) : { path, size: source.size }
-		);
+		return jsonResult(saved ? toItem(saved) : { path, size: source.size });
 	} catch (error) {
 		return failure(error);
 	}

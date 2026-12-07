@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WebdavConfig } from "./config.js";
 import { readConfig } from "./config.js";
 import {
+	capabilitiesUrl,
 	hrefToPath,
 	isUnderRoot,
 	normalizePath,
@@ -203,5 +204,31 @@ describe("searchArbiterCandidates", () => {
 			"https://cloud.example.com/nc/remote.php/dav/files/alex/Work/",
 			"https://cloud.example.com/nc/remote.php/dav/",
 		]);
+	});
+});
+
+describe("capabilitiesUrl", () => {
+	const urlFor = (WEBDAV_URL: string) => {
+		const result = readConfig({
+			WEBDAV_PASSWORD: "secret",
+			WEBDAV_URL,
+			WEBDAV_USERNAME: "alex",
+		});
+		return result.ok ? capabilitiesUrl(result.config)?.href : "bad config";
+	};
+
+	it("is the OCS capabilities next to Nextcloud's or ownCloud's remote.php", () => {
+		expect(
+			urlFor("https://cloud.example.com/nc/remote.php/dav/files/alex")
+		).toBe(
+			"https://cloud.example.com/nc/ocs/v2.php/cloud/capabilities?format=json"
+		);
+		expect(urlFor("https://cloud.example.com/remote.php/webdav/")).toBe(
+			"https://cloud.example.com/ocs/v2.php/cloud/capabilities?format=json"
+		);
+	});
+
+	it("is undefined for other servers", () => {
+		expect(urlFor("https://dav.example.com/dav/")).toBeUndefined();
 	});
 });

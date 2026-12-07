@@ -39,11 +39,13 @@ const DEFAULT_ACCESS: AccessLevel = "everything";
 export const TOOL_ACCESS: Readonly<Record<string, AccessLevel>> = {
 	copy_files: "no-delete",
 	create_folder: "no-delete",
+	delete_files: "everything",
 	download_file: "read-only",
 	list_folder: "read-only",
 	move_files: "no-delete",
 	read_file: "read-only",
 	rename_file: "no-delete",
+	replace_file: "everything",
 	save_file: "no-delete",
 	search_files: "read-only",
 };

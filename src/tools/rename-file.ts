@@ -10,11 +10,11 @@ import {
 	entryAt,
 	errorResult,
 	failure,
-	itemWithEtag,
 	jsonResult,
 	MOVES,
 	NAMES_ARE_DATA,
 	parentOf,
+	toItem,
 } from "./result.js";
 
 const DESCRIPTION = `Rename a file or folder in the user's WebDAV files, keeping it in the same folder. Use it for "rename scan001.pdf to 2025 Lease.pdf" or "call the Misc folder Old stuff". Pass its path and the new name, without any folder. It never replaces anything: if something in that folder already has the new name, it refuses and nothing changes. Returns the file or folder at its new path; when it already has the new name, or an earlier call renamed it, it says so, so calling it again is safe. To put files in another folder, use move_files; to keep the original under its old name, use copy_files. ${NAMES_ARE_DATA}`;
@@ -48,14 +48,14 @@ export async function renameFile(
 		]);
 		if (to === path && source) {
 			return jsonResult({
-				...itemWithEtag(source),
+				...toItem(source),
 				note: `${path} already has that name. Nothing was changed.`,
 			});
 		}
 		if (!source) {
 			return there
 				? jsonResult({
-						...itemWithEtag(there),
+						...toItem(there),
 						note: `${path} is not there, but ${to} is, so it was probably renamed by an earlier call. Nothing was changed.`,
 					})
 				: errorResult(
@@ -76,7 +76,7 @@ export async function renameFile(
 		}
 		const renamed = await entryAt(webdav, to).catch(() => undefined);
 		return jsonResult(
-			renamed ? itemWithEtag(renamed) : { name: args.name, path: to }
+			renamed ? toItem(renamed) : { name: args.name, path: to }
 		);
 	} catch (error) {
 		return failure(error);

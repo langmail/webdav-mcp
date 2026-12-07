@@ -23,6 +23,8 @@ export const NAMES_ARE_DATA =
 
 /** An entry as a tool returns it. */
 export interface FileItem {
+	/** A file's ETag, which replace_file needs to change it. */
+	etag?: string;
 	kind: EntryKind;
 	/** ISO 8601, when the server says. */
 	modified?: string;
@@ -34,12 +36,14 @@ export interface FileItem {
 
 export function toItem(entry: Entry): FileItem {
 	const kind = kindOf(entry);
+	const file = kind !== "folder";
 	return {
+		...(file && entry.etag && { etag: entry.etag }),
 		kind,
 		...(entry.modified && { modified: entry.modified }),
 		name: entry.name,
 		path: entry.path,
-		...(kind !== "folder" && entry.size !== undefined && { size: entry.size }),
+		...(file && entry.size !== undefined && { size: entry.size }),
 	};
 }
 
@@ -100,12 +104,6 @@ export async function entryAt(
 export const parentOf = (path: string): string =>
 	path.slice(0, path.lastIndexOf("/")) || "/";
 
-/** An entry with its ETag, which a later change to the file needs. */
-export const itemWithEtag = (entry: Entry): FileItem & { etag?: string } => ({
-	...toItem(entry),
-	...(entry.etag && { etag: entry.etag }),
-});
-
 /**
  * For a tool that moves, copies or renames without ever replacing what is
  * there, so a repeat call changes nothing more.
@@ -113,6 +111,14 @@ export const itemWithEtag = (entry: Entry): FileItem & { etag?: string } => ({
 export const MOVES = {
 	destructiveHint: false,
 	idempotentHint: true,
+	openWorldHint: false,
+	readOnlyHint: false,
+} as const;
+
+/** For a tool that replaces or deletes what is there. */
+export const DESTROYS = {
+	destructiveHint: true,
+	idempotentHint: false,
 	openWorldHint: false,
 	readOnlyHint: false,
 } as const;

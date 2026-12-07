@@ -412,3 +412,56 @@ describe("search", () => {
 		expect(calls).toHaveLength(2);
 	});
 });
+
+describe("keepsTrash", () => {
+	const nextcloud = {
+		WEBDAV_PASSWORD: "secret",
+		WEBDAV_URL: "https://cloud.example.com/remote.php/dav/files/alex/",
+		WEBDAV_USERNAME: "alex",
+	};
+	const capabilities = (undelete: boolean) =>
+		Response.json({
+			ocs: { data: { capabilities: { files: { undelete } } } },
+		});
+
+	it("asks Nextcloud's capabilities once, with the password and no redirects", async () => {
+		const { calls, fetchImpl } = stubFetch(capabilities(true));
+		const webdav = createWebdav(nextcloud, fetchImpl);
+		expect(await webdav.keepsTrash()).toBe(true);
+		expect(await webdav.keepsTrash()).toBe(true);
+		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+			"GET https://cloud.example.com/ocs/v2.php/cloud/capabilities?format=json",
+		]);
+		expect(calls[0]?.redirect).toBe("manual");
+		expect(calls[0]?.headers.get("authorization")).toContain("Basic ");
+		expect(calls[0]?.headers.get("ocs-apirequest")).toBe("true");
+	});
+
+	it("is false when the trash app is off or the answer is not one", async () => {
+		const off = stubFetch(capabilities(false));
+		expect(await createWebdav(nextcloud, off.fetchImpl).keepsTrash()).toBe(
+			false
+		);
+		// A failed request is not kept: the next delete asks again.
+		const broken = stubFetch(
+			new Response("<html>", { status: 500 }),
+			capabilities(true)
+		);
+		const flaky = createWebdav(nextcloud, broken.fetchImpl);
+		expect(await flaky.keepsTrash()).toBe(false);
+		expect(await flaky.keepsTrash()).toBe(true);
+		const moved = stubFetch(
+			Response.redirect("https://evil.example/caps", 302)
+		);
+		expect(await createWebdav(nextcloud, moved.fetchImpl).keepsTrash()).toBe(
+			false
+		);
+		expect(moved.calls).toHaveLength(1);
+	});
+
+	it("is false without asking on other servers", async () => {
+		const { calls, fetchImpl } = stubFetch();
+		expect(await createWebdav(env, fetchImpl).keepsTrash()).toBe(false);
+		expect(calls).toEqual([]);
+	});
+});

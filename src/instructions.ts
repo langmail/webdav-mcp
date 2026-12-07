@@ -36,6 +36,10 @@ const SECTIONS: readonly Section[] = [
 		text: "To put files in another folder, use move_files; to copy them, copy_files; to change one name, rename_file. Pass every file to move or copy in one call. None of them replaces what is there: move_files and copy_files report a clash as a conflict and leave it as it was, and rename_file refuses. The folder to move or copy into must exist; make it with create_folder.",
 		tools: ["move_files", "copy_files", "rename_file", "create_folder"],
 	},
+	{
+		text: "To change a file, read it with read_file and pass its ETag to replace_file with the whole new content: it refuses, writing nothing, when someone changed the file since. To delete files, pass every path to delete_files in one call, and tell the user what it says: whether the server keeps them in a trash or they are gone for good.",
+		tools: ["replace_file", "delete_files", "read_file"],
+	},
 ];
 
 const SAFETY =
