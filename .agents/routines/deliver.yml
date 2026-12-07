@@ -1,0 +1,22 @@
+# This routine's parameters as set in claude.ai. claude.ai is
+# authoritative; update this file when you change the routine there.
+# See .agents/skills/scheduled-agent-design/SKILL.md.
+id: trig_014Mnrt5LzHu39HsV6V9zviA
+name: "langmail/webdav-mcp: Deliver next ready issue"
+prompt: Read WORKFLOW.md, then .agents/skills/deliver/SKILL.md, and follow them.
+repository: langmail/webdav-mcp
+# A public repository: its own repository is the only source, and the
+# routine has no connectors and an environment without production secrets.
+sources: [langmail/webdav-mcp]
+environment: env_011CUywMk4cTnnMdaiQdaM31
+model: claude-opus-5-5
+schedule: "CRON_TZ=Europe/Berlin 40 8 * * *"
+triggers:
+  - schedule
+  - "github: issues.labeled (label ready-for-agent, webhook trigger af52cfb3-d939-40af-aadf-b6f152d9dae5)"
+  - "github: issues.closed (webhook trigger 8093dcb4-4d3d-487f-bd9c-1a500204acac)"
+tools: [Bash, Read, Write, Edit, Glob, Grep, WebFetch, WebSearch, Agent, Skill]
+connectors: []
+# Off in a public repository: anyone can comment on the routine's PRs.
+autofix_on_pr_create: false
+notifications: {push: true, email: false, slack: false}
