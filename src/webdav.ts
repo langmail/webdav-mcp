@@ -51,7 +51,7 @@ function statusMessage(status: number, method: string, path: string): string {
 		case 403:
 			return `The WebDAV server does not allow ${method} on ${path} for this user (403). Nothing was changed. Try another folder, or ask the user to check the sharing permissions.`;
 		case 404:
-			return `${path} does not exist on the WebDAV server (404). List its folder to see what is there.`;
+			return `${path} does not exist on the WebDAV server (404). List the folder above it with list_folder to see what is there.`;
 		case 405:
 			return `The WebDAV server does not allow ${method} on ${path} (405): it may be a file where a folder is expected, or the other way round, or it may already exist.`;
 		case 409:

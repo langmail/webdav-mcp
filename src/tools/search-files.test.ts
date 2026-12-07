@@ -54,6 +54,12 @@ describe("search_files by walking the folders", () => {
 		expect(json.note).toBeUndefined();
 	});
 
+	it("says what to try when nothing matches", async () => {
+		const { json } = await search({ name: "lease" });
+		expect(json.matches).toEqual([]);
+		expect(json.note).toContain("look around with list_folder");
+	});
+
 	it("answers what was saved most recently, files only", async () => {
 		const { json } = await search({ limit: 1 });
 		expect(json.matches).toEqual([
@@ -182,6 +188,27 @@ describe("search_files with the server's SEARCH", () => {
 		expect(json.note).toContain("Showing the 1 newest matches; more match");
 	});
 
+	it("keeps only results inside the searched folder", async () => {
+		const { webdav } = fakeWebdav(tree, {
+			search: () =>
+				Promise.resolve([
+					entry("/Work/a.txt", "2025-01-03T00:00:00.000Z"),
+					entry("/Workshop/b.txt", "2025-01-02T00:00:00.000Z"),
+					entry("/c.txt", "2025-01-01T00:00:00.000Z"),
+				]),
+		});
+		expect(paths((await search({ folder: "/Work" }, webdav)).json)).toEqual([
+			"/Work/a.txt",
+		]);
+	});
+
+	it("says what to try when nothing matches", async () => {
+		const { webdav } = fakeWebdav(tree, { search: () => Promise.resolve([]) });
+		const { json } = await search({ name: "lease" }, webdav);
+		expect(json.matches).toEqual([]);
+		expect(json.note).toContain("without modified_after and modified_before");
+	});
+
 	it("walks the folders when SEARCH fails", async () => {
 		const { listed, webdav } = fakeWebdav(tree, {
 			search: () => Promise.reject(new WebdavError("HTTP 500", 500)),
@@ -203,6 +230,19 @@ describe("searchWhere", () => {
 			})
 		).toBe(
 			"<d:and><d:not><d:is-collection/></d:not><d:like><d:prop><d:displayname/></d:prop><d:literal>%a&amp;b%</d:literal></d:like><d:gte><d:prop><d:getlastmodified/></d:prop><d:literal>2025-01-01T00:00:00Z</d:literal></d:gte></d:and>"
+		);
+	});
+
+	it("rounds the upper bound up, so the server never drops a file the local check keeps", () => {
+		expect(
+			searchWhere({
+				after: undefined,
+				before: Date.parse("2025-01-01T12:00:00.500Z"),
+				kind: undefined,
+				words: [],
+			})
+		).toContain(
+			"<d:lt><d:prop><d:getlastmodified/></d:prop><d:literal>2025-01-01T12:00:01Z</d:literal></d:lt>"
 		);
 	});
 

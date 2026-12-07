@@ -78,7 +78,7 @@ async function checkTools(
 	);
 	try {
 		const calls = [
-			{ arguments: { path: folder }, name: "list_folder" },
+			{ arguments: { folder }, name: "list_folder" },
 			{
 				arguments: { folder, kind: "text", name: "notes ideas" },
 				name: "search_files",

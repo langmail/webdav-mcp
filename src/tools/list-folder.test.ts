@@ -17,7 +17,10 @@ const tree = [
 describe("list_folder", () => {
 	it("lists one folder's entries, folders first, then by name", async () => {
 		const { webdav } = fakeWebdav(tree);
-		const result = await listFolder(webdav, { offset: 0, path: "Documents/" });
+		const result = await listFolder(webdav, {
+			offset: 0,
+			folder: "Documents/",
+		});
 		expect(result.isError).toBeFalsy();
 		expect(JSON.parse(textOf(result))).toEqual({
 			entries: [
@@ -55,13 +58,13 @@ describe("list_folder", () => {
 		);
 		const { webdav } = fakeWebdav([entry("/Big/"), ...many]);
 		const first = JSON.parse(
-			textOf(await listFolder(webdav, { offset: 0, path: "/Big" }))
+			textOf(await listFolder(webdav, { offset: 0, folder: "/Big" }))
 		);
 		expect(first.entries).toHaveLength(PAGE_SIZE);
 		expect(first.next_offset).toBe(PAGE_SIZE);
 		expect(first.note).toContain(`offset ${PAGE_SIZE}`);
 		const second = JSON.parse(
-			textOf(await listFolder(webdav, { offset: PAGE_SIZE, path: "/Big" }))
+			textOf(await listFolder(webdav, { offset: PAGE_SIZE, folder: "/Big" }))
 		);
 		expect(second.entries.map((e: { name: string }) => e.name)).toEqual([
 			"file 200.txt",
@@ -77,7 +80,7 @@ describe("list_folder", () => {
 	it("says when the folder is empty past the offset", async () => {
 		const { webdav } = fakeWebdav(tree);
 		const result = JSON.parse(
-			textOf(await listFolder(webdav, { offset: 50, path: "/Documents" }))
+			textOf(await listFolder(webdav, { offset: 50, folder: "/Documents" }))
 		);
 		expect(result.entries).toEqual([]);
 		expect(result.note).toContain("past the last of 4 entries");
@@ -87,7 +90,7 @@ describe("list_folder", () => {
 		const { webdav } = fakeWebdav(tree);
 		const result = await listFolder(webdav, {
 			offset: 0,
-			path: "/Documents/b.pdf",
+			folder: "/Documents/b.pdf",
 		});
 		expect(result.isError).toBe(true);
 		expect(textOf(result)).toContain("List its folder /Documents instead");
@@ -95,14 +98,14 @@ describe("list_folder", () => {
 
 	it("passes on the server's error for a missing folder", async () => {
 		const { webdav } = fakeWebdav(tree);
-		const result = await listFolder(webdav, { offset: 0, path: "/Nope" });
+		const result = await listFolder(webdav, { offset: 0, folder: "/Nope" });
 		expect(result.isError).toBe(true);
 		expect(textOf(result)).toContain("does not exist");
 	});
 
 	it("refuses a path out of the root before asking the server", async () => {
 		const { listed, webdav } = fakeWebdav(tree);
-		const result = await listFolder(webdav, { offset: 0, path: "/../x" });
+		const result = await listFolder(webdav, { offset: 0, folder: "/../x" });
 		expect(result.isError).toBe(true);
 		expect(listed).toEqual([]);
 	});

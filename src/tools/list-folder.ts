@@ -28,7 +28,7 @@ const inputSchema = z.object({
 		.describe(
 			"Skip this many entries: pass the next_offset a previous result gave to list the next ones. Leave out to start at the first."
 		),
-	path: z
+	folder: z
 		.string()
 		.default("/")
 		.describe(
@@ -42,7 +42,7 @@ export async function listFolder(
 ) {
 	let folder: string;
 	try {
-		folder = normalizePath(args.path);
+		folder = normalizePath(args.folder);
 	} catch (error) {
 		return failure(error);
 	}
@@ -72,7 +72,7 @@ export async function listFolder(
 		total: items.length,
 		...(more && {
 			next_offset: next,
-			note: `Showing entries ${args.offset + 1}–${next} of ${items.length}. To list the next ones, call list_folder again with path "${folder}" and offset ${next}.`,
+			note: `Showing entries ${args.offset + 1}–${next} of ${items.length}. To list the next ones, call list_folder again with folder "${folder}" and offset ${next}.`,
 		}),
 		...(page.length === 0 &&
 			items.length > 0 && {

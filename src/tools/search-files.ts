@@ -157,14 +157,16 @@ const all = (op: "and" | "or", parts: string[]): string =>
 		: `<d:${op}>${parts.join("")}</d:${op}>`;
 const MILLISECONDS = /\.\d{3}Z$/u;
 
-/** ISO 8601 in whole seconds: Nextcloud ignores a date with milliseconds. */
-const isoSeconds = (time: number): string =>
-	new Date(Math.floor(time / 1000) * 1000)
-		.toISOString()
-		.replace(MILLISECONDS, "Z");
+/**
+ * ISO 8601 in whole seconds, since Nextcloud ignores a date with
+ * milliseconds: rounded down for gte and up for lt, so the server never
+ * leaves out a file the local check keeps.
+ */
+const isoSeconds = (time: number, round: (n: number) => number): string =>
+	new Date(round(time / 1000) * 1000).toISOString().replace(MILLISECONDS, "Z");
 
 const date = (op: "gte" | "lt", time: number): string =>
-	`<d:${op}>${prop("getlastmodified")}<d:literal>${isoSeconds(time)}</d:literal></d:${op}>`;
+	`<d:${op}>${prop("getlastmodified")}<d:literal>${isoSeconds(time, op === "gte" ? Math.floor : Math.ceil)}</d:literal></d:${op}>`;
 
 /**
  * The basicsearch `where` for `filter`. It may find more than the filter
@@ -294,6 +296,10 @@ function moreNote(
 	return `Showing the ${shown} ${order}${of} matches; more match. To see more, raise limit (max ${MAX_LIMIT}), or narrow with name, kind, modified_after, modified_before or folder.`;
 }
 
+/** The next step when nothing matched. */
+const NOTHING_MATCHED =
+	"Nothing matched. A file's modified date is when it was last saved, which may differ from the date it is about: try again without modified_after and modified_before, with fewer name words, in a wider folder, or look around with list_folder.";
+
 function walkedText(folder: string, walked: Walk): string {
 	if (walked.stoppedEarly) {
 		return `${walked.requests} folders, not all of them`;
@@ -328,7 +334,7 @@ async function viaSearch(
 		return;
 	}
 	const items = found
-		.filter((e) => e.path !== folder)
+		.filter((e) => e.path.startsWith(folder === "/" ? "/" : `${folder}/`))
 		.map(toItem)
 		.filter((item) => matches(item, filter))
 		.sort(ORDER[args.sort]);
@@ -339,6 +345,7 @@ async function viaSearch(
 		matches: page,
 		searched: `every folder in ${folder}, subfolders included, with the server's search`,
 		...(more && { note: moreNote(page.length, undefined, args.sort) }),
+		...(page.length === 0 && { note: NOTHING_MATCHED }),
 	});
 }
 
@@ -376,6 +383,9 @@ export async function searchFiles(webdav: Webdav, args: Args) {
 		.sort(ORDER[args.sort]);
 	const page = items.slice(0, args.limit);
 	const notes: string[] = [];
+	if (items.length === 0) {
+		notes.push(NOTHING_MATCHED);
+	}
 	if (items.length > page.length) {
 		notes.push(moreNote(page.length, items.length, args.sort));
 	}

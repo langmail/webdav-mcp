@@ -204,7 +204,7 @@ describe("request", () => {
 	it.each([
 		[401, "WEBDAV_USERNAME and WEBDAV_PASSWORD"],
 		[403, "sharing permissions"],
-		[404, "List its folder"],
+		[404, "with list_folder"],
 		[409, "Create the folder first"],
 		[412, "Read it again"],
 		[413, "too large"],
