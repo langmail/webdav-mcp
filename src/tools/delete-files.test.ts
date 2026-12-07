@@ -66,12 +66,14 @@ describe("delete_files", () => {
 		expect(parse(result)).toMatchObject({
 			counts: { failed: 4 },
 			results: [
-				{ note: "The root folder cannot be deleted.", path: "/" },
+				{ path: "/", status: "failed" },
 				{ path: "..", status: "failed" },
 				{ path: "/Old/final.md", status: "failed" },
 				{ kind: "folder", path: "/Temp", status: "failed" },
 			],
 		});
 		expect(parse(result).results[3].note).toContain("only part");
+		// Nothing was deleted, so nothing is said about a trash.
+		expect(parse(result).deleted_to).toBeUndefined();
 	});
 });

@@ -88,8 +88,12 @@ export async function replaceFile(
 				body: source.body,
 				headers: {
 					...source.headers,
-					// The server's own form of the ETag, quoted as If-Match needs.
-					"If-Match": existing.etag ?? `"${bare(args.etag)}"`,
+					// If-Match compares strongly, so a weak ETag never matches it
+					// (Apache's for a file changed in the last second): then the
+					// check above is the only one.
+					...(!WEAK.test(existing.etag ?? "") && {
+						"If-Match": `"${bare(existing.etag ?? args.etag)}"`,
+					}),
 				},
 			});
 		} catch (error) {

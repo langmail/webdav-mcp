@@ -442,10 +442,14 @@ describe("keepsTrash", () => {
 		expect(await createWebdav(nextcloud, off.fetchImpl).keepsTrash()).toBe(
 			false
 		);
-		const broken = stubFetch(new Response("<html>", { status: 500 }));
-		expect(await createWebdav(nextcloud, broken.fetchImpl).keepsTrash()).toBe(
-			false
+		// A failed request is not kept: the next delete asks again.
+		const broken = stubFetch(
+			new Response("<html>", { status: 500 }),
+			capabilities(true)
 		);
+		const flaky = createWebdav(nextcloud, broken.fetchImpl);
+		expect(await flaky.keepsTrash()).toBe(false);
+		expect(await flaky.keepsTrash()).toBe(true);
 		const moved = stubFetch(
 			Response.redirect("https://evil.example/caps", 302)
 		);

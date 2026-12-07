@@ -41,7 +41,7 @@ async function deleteOne(webdav: Webdav, raw: string): Promise<Deletion> {
 		path = normalizePath(raw);
 		if (path === "/") {
 			return {
-				note: "The root folder cannot be deleted.",
+				note: "The root folder cannot be deleted. Pass the files or folders inside it, which list_folder shows.",
 				path,
 				status: "failed",
 			};
@@ -88,9 +88,13 @@ export async function deleteFiles(
 		const results = await inOrder(args.paths, (path) =>
 			deleteOne(webdav, path)
 		);
+		const counts = countOf(results);
+		if (!counts.deleted) {
+			return jsonResult({ counts, results });
+		}
 		const trash = await webdav.keepsTrash();
 		return jsonResult({
-			counts: countOf(results),
+			counts,
 			deleted_to: trash ? "trash" : "permanently_deleted",
 			note: trash ? TRASH : PERMANENT,
 			results,

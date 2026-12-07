@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, it as test } from "vitest";
 import { entry, fakeWebdav } from "./fake-webdav.js";
 import { replaceFile } from "./replace-file.js";
 
@@ -119,4 +119,14 @@ describe("replace_file", () => {
 		expect([missing, folder, both].every((r) => r.isError)).toBe(true);
 		expect(writes).toEqual([]);
 	});
+});
+
+test("sends a weak ETag as a strong one, which If-Match can match", async () => {
+	const { content, webdav, writes } = fakeWebdav(
+		[{ ...entry("/a.md"), etag: 'W/"v1"' }],
+		{ content: { "/a.md": "old" } }
+	);
+	await replaceFile(webdav, { etag: 'W/"v1"', path: "/a.md", text: "new" });
+	expect(writes[0]?.headers.get("if-match")).toBeNull();
+	expect(content["/a.md"]).not.toBe("old");
 });

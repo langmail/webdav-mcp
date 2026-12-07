@@ -261,9 +261,18 @@ async function checkReplaceAndDelete(
 		await callOk(client, "delete_files", { paths: [notes] }),
 		["not_found"]
 	);
-	log("delete_files deleted the file, then found nothing to delete", {
-		deleted_to: JSON.parse(deleted).deleted_to,
-	});
+	const projects = notes.slice(0, notes.lastIndexOf("/"));
+	expectStatuses(
+		"delete_files of a folder",
+		await callOk(client, "delete_files", { paths: [projects] }),
+		["deleted"]
+	);
+	log(
+		"delete_files deleted the file and a folder, then found nothing to delete",
+		{
+			deleted_to: JSON.parse(deleted).deleted_to,
+		}
+	);
 }
 
 /** The statuses in a move_files or copy_files result. */

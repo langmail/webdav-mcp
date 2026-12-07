@@ -384,9 +384,10 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 		return candidates[offers.indexOf(true)];
 	};
 
-	// Asked once per process, like the arbiter.
+	// Asked once per process, like the arbiter; asked again after a failed
+	// request (undefined), so a passing network error is not kept.
 	let trash: Promise<boolean> | undefined;
-	const askTrash = async (): Promise<boolean> => {
+	const askTrash = async (): Promise<boolean | undefined> => {
 		const config = configOrThrow();
 		const url = capabilitiesUrl(config);
 		if (!url) {
@@ -403,20 +404,27 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 				redirect: "manual",
 			});
 			if (!response.ok) {
-				return false;
+				return response.status >= 300 && response.status < 400
+					? false
+					: undefined;
 			}
 			const body = (await response.json()) as {
 				ocs?: { data?: { capabilities?: { files?: { undelete?: unknown } } } };
 			};
 			return body.ocs?.data?.capabilities?.files?.undelete === true;
 		} catch {
-			return false;
+			// Unreachable or not JSON: undefined, so the next call asks again.
 		}
 	};
 
 	return {
 		keepsTrash() {
-			trash ??= askTrash();
+			trash ??= askTrash().then((answer) => {
+				if (answer === undefined) {
+					trash = undefined;
+				}
+				return answer ?? false;
+			});
 			return trash;
 		},
 		async search(query) {
