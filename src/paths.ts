@@ -70,16 +70,24 @@ export function resolvePath(
 	return url;
 }
 
-/** Decoded path segments, or undefined when one is not valid percent-encoding. */
+/**
+ * Decoded path segments, or null when one is not valid percent-encoding, or
+ * decodes to "/", "." or "..": passed back as a path, such a name would
+ * address another file than the one the server meant.
+ */
 function decodedSegments(pathname: string): string[] | null {
+	let segments: string[];
 	try {
-		return pathname
+		segments = pathname
 			.split("/")
 			.filter((s) => s !== "")
 			.map((s) => decodeURIComponent(s));
 	} catch {
 		return null;
 	}
+	return segments.some((s) => s.includes("/") || s === "." || s === "..")
+		? null
+		: segments;
 }
 
 /**

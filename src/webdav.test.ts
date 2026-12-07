@@ -230,6 +230,24 @@ describe("request", () => {
 		).rejects.toThrow("Could not reach the WebDAV server");
 	});
 
+	it.each([[{}], [{ Depth: "infinity" }]])(
+		"refuses PROPFIND without Depth 0 or 1 (%o)",
+		async (headers) => {
+			const { calls, fetchImpl } = stubFetch();
+			await expect(
+				createWebdav(env, fetchImpl).request("PROPFIND", "/", { headers })
+			).rejects.toThrow("Depth header of 0 or 1");
+			expect(calls).toHaveLength(0);
+		}
+	);
+
+	it("decodes character references in properties", async () => {
+		const xml = multistatus.replace('"abc"', "&#34;abc&#34;");
+		const { fetchImpl } = stubFetch(new Response(xml, { status: 207 }));
+		const entries = await createWebdav(env, fetchImpl).propfind("/Reports", 1);
+		expect(entries[1]?.etag).toBe('"abc"');
+	});
+
 	it("refuses a path that leaves the root before sending anything", async () => {
 		const { calls, fetchImpl } = stubFetch();
 		await expect(

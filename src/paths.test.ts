@@ -140,6 +140,14 @@ describe("hrefToPath", () => {
 		expect(hrefToPath(config(), "/dav/files/alex/%E0%A4%A")).toBeUndefined();
 	});
 
+	it("leaves out hrefs whose names hold an encoded slash", () => {
+		for (const name of ["a%2F..%2Freport.txt", "a%2Fb"]) {
+			expect(
+				hrefToPath(config(), `/dav/files/alex/docs/${name}`)
+			).toBeUndefined();
+		}
+	});
+
 	it("round-trips resolvePath", () => {
 		const path = "/Q&A #1?/100% sure.txt";
 		expect(hrefToPath(config(), resolvePath(config(), path).pathname)).toBe(
@@ -149,6 +157,15 @@ describe("hrefToPath", () => {
 });
 
 describe("isUnderRoot", () => {
+	it("refuses encoded slashes and dots that could climb out", () => {
+		expect(
+			isUnderRoot(
+				config("Work"),
+				new URL("https://dav.example.com/dav/files/alex/Work/..%2F..%2Fadmin")
+			)
+		).toBe(false);
+	});
+
 	it("compares whole segments", () => {
 		expect(
 			isUnderRoot(

@@ -73,6 +73,7 @@ const parser = new XMLParser({
 	ignoreAttributes: true,
 	isArray: (name) => name === "response" || name === "propstat",
 	parseTagValue: false,
+	htmlEntities: true,
 	removeNSPrefix: true,
 });
 
@@ -186,6 +187,16 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 	const request: Webdav["request"] = async (method, path, init = {}) => {
 		const config = configOrThrow();
 		const headers = new Headers(init.headers);
+		// Depth infinity, or no Depth (which means infinity), can walk a whole
+		// server; propfind() is the way to list.
+		if (
+			method.toUpperCase() === "PROPFIND" &&
+			!["0", "1"].includes(headers.get("depth") ?? "")
+		) {
+			throw new WebdavError(
+				"PROPFIND needs a Depth header of 0 or 1. Use propfind()."
+			);
+		}
 		headers.set(
 			"Authorization",
 			`Basic ${Buffer.from(`${config.username}:${config.password}`).toString("base64")}`
