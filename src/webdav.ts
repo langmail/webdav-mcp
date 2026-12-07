@@ -206,6 +206,11 @@ export interface Webdav {
 			 * followed, since a stream can be sent only once.
 			 */
 			body?: BodyInit | (() => BodyInit);
+			/**
+			 * An agent's path, sent as the absolute `Destination` header that
+			 * MOVE and COPY need.
+			 */
+			destination?: string;
 			folder?: boolean;
 			headers?: HeadersInit;
 		}
@@ -251,6 +256,13 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 			);
 		}
 		headers.set("Authorization", basicAuth(config));
+		if (init.destination !== undefined) {
+			headers.set(
+				"Destination",
+				resolvePath(config, init.destination, { folder: init.folder ?? false })
+					.href
+			);
+		}
 
 		const send = async (url: URL, redirectsLeft: number): Promise<Response> => {
 			const body =

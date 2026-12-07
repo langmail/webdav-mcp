@@ -148,6 +148,28 @@ describe("request", () => {
 		expect(calls[0]?.redirect).toBe("manual");
 	});
 
+	it("sends the destination as an absolute, encoded URL under the root", async () => {
+		const { calls, fetchImpl } = stubFetch(new Response(null, { status: 201 }));
+		await createWebdav(env, fetchImpl).request("MOVE", "/In box/a.txt", {
+			destination: "/Tax 2025/a?.txt",
+			headers: { Overwrite: "F" },
+		});
+		expect(calls[0]?.headers.get("destination")).toBe(
+			"https://dav.example.com/dav/Tax%202025/a%3F.txt"
+		);
+		expect(calls[0]?.headers.get("overwrite")).toBe("F");
+	});
+
+	it("refuses a destination that leaves the root before sending anything", async () => {
+		const { calls, fetchImpl } = stubFetch();
+		await expect(
+			createWebdav(env, fetchImpl).request("MOVE", "/a.txt", {
+				destination: "../../etc/a.txt",
+			})
+		).rejects.toThrow("leads out of the WebDAV folder");
+		expect(calls).toHaveLength(0);
+	});
+
 	it("follows a redirect under the root", async () => {
 		const { calls, fetchImpl } = stubFetch(
 			new Response(null, {

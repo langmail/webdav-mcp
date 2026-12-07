@@ -4,10 +4,13 @@ import { McpServer } from "@modelcontextprotocol/server";
 import type { AccessLevel } from "./access.js";
 import { allows, restrictToAccess, TOOL_ACCESS } from "./access.js";
 import { buildInstructions } from "./instructions.js";
+import { registerCopyFiles } from "./tools/copy-files.js";
 import { registerCreateFolder } from "./tools/create-folder.js";
 import { registerDownloadFile } from "./tools/download-file.js";
 import { registerListFolder } from "./tools/list-folder.js";
+import { registerMoveFiles } from "./tools/move-files.js";
 import { registerReadFile } from "./tools/read-file.js";
+import { registerRenameFile } from "./tools/rename-file.js";
 import { registerSaveFile } from "./tools/save-file.js";
 import { registerSearchFiles } from "./tools/search-files.js";
 import type { Webdav } from "./webdav.js";
@@ -30,5 +33,8 @@ export function createServer(level: AccessLevel, webdav: Webdav): McpServer {
 	registerDownloadFile(server, webdav);
 	registerSaveFile(server, webdav);
 	registerCreateFolder(server, webdav);
+	registerMoveFiles(server, webdav);
+	registerCopyFiles(server, webdav);
+	registerRenameFile(server, webdav);
 	return server;
 }
