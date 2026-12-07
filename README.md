@@ -1,0 +1,42 @@
+<p align="center">
+  <a href="https://langmail.me/?ref=webdav-mcp">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/langmail/.github/main/assets/wordmark-dark.svg">
+      <img alt="Langmail" src="https://raw.githubusercontent.com/langmail/.github/main/assets/wordmark-light.svg" width="120">
+    </picture>
+  </a>
+</p>
+
+<h1 align="center">webdav-mcp</h1>
+
+<p align="center">
+  <b>WebDAV MCP server: your AI agent finds, reads, saves and organizes the files on any WebDAV server.</b><br>
+  For Nextcloud, ownCloud, Synology and any other WebDAV server, and for any MCP client.
+</p>
+
+<p align="center">
+  <a href="https://github.com/langmail/webdav-mcp#license"><img alt="License" src="https://img.shields.io/github/license/langmail/webdav-mcp?style=flat-square"></a>
+</p>
+
+<p align="center">
+  <a href="https://discord.gg/CabhN3xuyk"><img alt="Join us on Discord" src="https://img.shields.io/badge/Join%20us%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="40"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/langmail/webdav-mcp/issues">Roadmap</a> ·
+  <a href="https://github.com/langmail/caldav-mcp">caldav-mcp</a> ·
+  <a href="https://langmail.me/?ref=webdav-mcp">Hosted version</a>
+</p>
+
+## Status
+
+webdav-mcp is being built and has no release yet. The
+[issues](https://github.com/langmail/webdav-mcp/issues) say what comes first.
+Its siblings for calendars, contacts and mail are
+[caldav-mcp](https://github.com/langmail/caldav-mcp),
+[carddav-mcp](https://github.com/langmail/carddav-mcp) and
+[imap-mcp](https://github.com/langmail/imap-mcp).
+
+## License
+
+MIT
