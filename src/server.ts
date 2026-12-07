@@ -1,5 +1,6 @@
 // Builds the MCP server: instructions, the access level and the tools.
 
+import { createRequire } from "node:module";
 import { McpServer } from "@modelcontextprotocol/server";
 import type { AccessLevel } from "./access.js";
 import { allows, restrictToAccess, TOOL_ACCESS } from "./access.js";
@@ -17,7 +18,13 @@ import { registerSaveFile } from "./tools/save-file.js";
 import { registerSearchFiles } from "./tools/search-files.js";
 import type { Webdav } from "./webdav.js";
 
-const SERVER_INFO = { name: "webdav-mcp", version: "0.0.0" };
+// package.json sits one folder above both src/ and dist/, and the release
+// writes its version there.
+const { version } = createRequire(import.meta.url)("../package.json") as {
+	version: string;
+};
+
+const SERVER_INFO = { name: "webdav-mcp", version };
 
 /** The tools offered at `level`, which the instructions name. */
 const toolsAt = (level: AccessLevel): Set<string> =>

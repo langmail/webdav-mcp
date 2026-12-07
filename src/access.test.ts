@@ -2,6 +2,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { McpServer } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import packageJson from "../package.json" with { type: "json" };
 import type { AccessLevel } from "./access.js";
 import { parseAccess, restrictToAccess, TOOL_ACCESS } from "./access.js";
 import { createServer } from "./server.js";
@@ -125,7 +126,10 @@ describe("restrictToAccess", () => {
 describe("createServer", () => {
 	it("answers initialize and tools/list with no settings", async () => {
 		const client = await connect(createServer("everything", createWebdav({})));
-		expect(client.getServerVersion()?.name).toBe("webdav-mcp");
+		expect(client.getServerVersion()).toEqual({
+			name: "webdav-mcp",
+			version: packageJson.version,
+		});
 		expect(client.getInstructions()).toContain("WebDAV");
 		const { tools } = await client.listTools();
 		expect(tools.map((t) => t.name).sort()).toEqual(

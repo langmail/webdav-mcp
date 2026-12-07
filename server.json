@@ -1,0 +1,61 @@
+{
+	"$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+	"name": "io.github.langmail/webdav-mcp",
+	"title": "WebDAV files",
+	"description": "WebDAV MCP server: your AI agent finds, reads, saves and organizes the files on any WebDAV server.",
+	"websiteUrl": "https://langmail.me/?ref=webdav-mcp",
+	"repository": {
+		"url": "https://github.com/langmail/webdav-mcp",
+		"source": "github"
+	},
+	"version": "0.0.0",
+	"packages": [
+		{
+			"registryType": "npm",
+			"identifier": "webdav-mcp",
+			"version": "0.0.0",
+			"transport": {
+				"type": "stdio"
+			},
+			"environmentVariables": [
+				{
+					"name": "WEBDAV_URL",
+					"description": "URL of your WebDAV folder, such as https://cloud.example.com/remote.php/dav/files/alex/",
+					"isRequired": true,
+					"format": "string",
+					"isSecret": false
+				},
+				{
+					"name": "WEBDAV_USERNAME",
+					"description": "Username for the WebDAV server",
+					"isRequired": true,
+					"format": "string",
+					"isSecret": false
+				},
+				{
+					"name": "WEBDAV_PASSWORD",
+					"description": "Password for the WebDAV server; an app password where the provider offers one",
+					"isRequired": true,
+					"format": "string",
+					"isSecret": true
+				},
+				{
+					"name": "WEBDAV_ROOT",
+					"description": "Optional folder under WEBDAV_URL, such as /Documents, that every tool is confined to",
+					"isRequired": false,
+					"format": "string",
+					"isSecret": false
+				},
+				{
+					"name": "MCP_ACCESS",
+					"description": "What the agent may do: read-only reads and downloads files; no-delete also saves, creates, moves, copies and renames, but never overwrites or deletes; everything also overwrites and deletes",
+					"isRequired": false,
+					"format": "string",
+					"default": "everything",
+					"choices": ["read-only", "no-delete", "everything"],
+					"isSecret": false
+				}
+			]
+		}
+	]
+}
