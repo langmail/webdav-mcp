@@ -204,6 +204,18 @@ Each release is published to npm from this repository's [CI workflow](https://gi
 npm audit signatures
 ```
 
+## Requirements
+
+webdav-mcp needs Node `^22.20.0 || >=24.5.0`, whose bundled OpenSSL offers
+post-quantum key exchange (`X25519MLKEM768`) over HTTPS. On a runtime without
+it, the server still starts and warns on stderr.
+
+`WEBDAV_URL` should be `https://`. A plain `http://` URL works for this
+computer (`localhost`, `127.0.0.1`, `::1`); for any other host the server
+refuses it, because the password and files would cross the network
+unencrypted. To allow that on purpose, for example for a server on your own
+network, set `WEBDAV_ALLOW_HTTP=true`.
+
 ## Supported servers
 
 ### Tested

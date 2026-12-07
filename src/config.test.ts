@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readConfig, startLine } from "./config.js";
+import { offersPostQuantum, readConfig, startLine } from "./config.js";
 
 const env = {
 	WEBDAV_PASSWORD: "secret",
@@ -67,6 +67,47 @@ describe("readConfig", () => {
 		expect(!result.ok && result.error).not.toContain("hunter2");
 	});
 
+	it("refuses http:// to another computer and names the setting", () => {
+		const result = readConfig({
+			...env,
+			WEBDAV_URL: "http://dav.example.com/",
+		});
+		expect(result.ok).toBe(false);
+		expect(!result.ok && result.error).toContain("unencrypted");
+		expect(!result.ok && result.error).toContain("WEBDAV_ALLOW_HTTP=true");
+	});
+
+	it("allows http:// to another computer with WEBDAV_ALLOW_HTTP", () => {
+		for (const value of ["true", "1", " TRUE "]) {
+			const result = readConfig({
+				...env,
+				WEBDAV_ALLOW_HTTP: value,
+				WEBDAV_URL: "http://dav.example.com/",
+			});
+			expect(result.ok).toBe(true);
+		}
+		const off = readConfig({
+			...env,
+			WEBDAV_ALLOW_HTTP: "yes",
+			WEBDAV_URL: "http://dav.example.com/",
+		});
+		expect(off.ok).toBe(false);
+	});
+
+	it("allows http:// to this computer without a setting", () => {
+		for (const url of [
+			"http://127.0.0.1:8080/",
+			"http://127.1.2.3/",
+			"http://localhost:8080/",
+			"http://[::1]:8080/",
+		]) {
+			expect(readConfig({ ...env, WEBDAV_URL: url }).ok).toBe(true);
+		}
+		expect(
+			readConfig({ ...env, WEBDAV_URL: "http://127.0.0.1.example.com/" }).ok
+		).toBe(false);
+	});
+
 	it("refuses .. in WEBDAV_ROOT", () => {
 		const result = readConfig({ ...env, WEBDAV_ROOT: "/a/../../b" });
 		expect(!result.ok && result.error).toContain("WEBDAV_ROOT contains ..");
@@ -75,14 +116,75 @@ describe("readConfig", () => {
 
 describe("startLine", () => {
 	it("says the level", () => {
-		expect(startLine("read-only", readConfig(env))).toBe(
+		expect(startLine("read-only", readConfig(env), true)).toBe(
 			"webdav-mcp started with access level read-only"
 		);
 	});
 
 	it("says what is missing", () => {
-		expect(startLine("everything", readConfig({}))).toContain(
+		expect(startLine("everything", readConfig({}), true)).toContain(
 			"are not set, so every tool call fails"
 		);
+	});
+
+	it("says when http:// to another computer is refused", () => {
+		const line = startLine(
+			"everything",
+			readConfig({ ...env, WEBDAV_URL: "http://dav.example.com/" }),
+			true
+		);
+		expect(line).toContain("WEBDAV_ALLOW_HTTP=true");
+		expect(line).toContain("every tool call fails");
+	});
+
+	it("warns when http:// to another computer is allowed", () => {
+		const line = startLine(
+			"everything",
+			readConfig({
+				...env,
+				WEBDAV_ALLOW_HTTP: "true",
+				WEBDAV_URL: "http://dav.example.com/",
+			}),
+			true
+		);
+		expect(line).toContain("warning");
+		expect(line).toContain("unencrypted");
+	});
+
+	it("does not warn about http:// to this computer", () => {
+		expect(
+			startLine(
+				"everything",
+				readConfig({ ...env, WEBDAV_URL: "http://127.0.0.1:8080/" }),
+				false
+			)
+		).toBe("webdav-mcp started with access level everything");
+	});
+
+	it("warns about https:// without post-quantum key exchange", () => {
+		const line = startLine("everything", readConfig(env), false);
+		expect(line).toContain("post-quantum key exchange");
+		expect(line).toContain("Node 22.20+ or 24.5+");
+	});
+});
+
+describe("offersPostQuantum", () => {
+	it("is true when the TLS library accepts the group", () => {
+		const asked: string[] = [];
+		expect(
+			offersPostQuantum(({ ecdhCurve }) => {
+				asked.push(ecdhCurve);
+				return {};
+			})
+		).toBe(true);
+		expect(asked).toEqual(["X25519MLKEM768"]);
+	});
+
+	it("is false when the TLS library rejects the group", () => {
+		expect(
+			offersPostQuantum(() => {
+				throw new Error("Failed to set ECDH curve");
+			})
+		).toBe(false);
 	});
 });
