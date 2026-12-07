@@ -1,6 +1,6 @@
 {
 	"name": "webdav-mcp",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "WebDAV MCP server: your AI agent finds, reads, saves and organizes the files on any WebDAV server.",
 	"keywords": [
 		"mcp",
