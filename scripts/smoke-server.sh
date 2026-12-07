@@ -20,6 +20,9 @@ HTTPD_IMAGE="httpd:2.4.71"
 
 log() { echo "smoke-server: $*" >&2; }
 
+# A fresh password for each run, so none sits in the repository.
+new_password() { echo "smoke-$(openssl rand -hex 12)"; }
+
 # Waits until `url` answers PROPFIND Depth 0 with 207 for `user:pass`.
 wait_for_dav() {
 	local url="$1" auth="$2" tries="${3:-60}" status
@@ -48,7 +51,8 @@ start_rclone() {
 }
 
 start_nextcloud() {
-	local password="webdav-smoke-pass-2027"
+	local password
+	password="$(new_password)"
 	docker run -d --name webdav-smoke-nextcloud -p 127.0.0.1:8081:80 \
 		-e SQLITE_DATABASE=nextcloud \
 		-e NEXTCLOUD_ADMIN_USER=test \
@@ -75,8 +79,9 @@ start_nextcloud() {
 # store, an admin from STALWART_RECOVERY_ADMIN creates a domain and the test
 # account over JMAP, and the account's files are at /dav/file/<account>/.
 start_stalwart() {
-	local admin="admin:webdav-smoke-admin-2027"
-	local user="test@example.org" password="webdav-smoke-pass-2027"
+	local admin password user="test@example.org"
+	admin="admin:$(new_password)"
+	password="$(new_password)"
 	mkdir -p "$work/stalwart"
 	echo '{"@type":"RocksDb","path":"/var/lib/stalwart/data"}' \
 		>"$work/stalwart/config.json"
