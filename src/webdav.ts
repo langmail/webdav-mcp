@@ -9,6 +9,7 @@ import { XMLParser } from "fast-xml-parser";
 import type { ConfigResult, WebdavConfig } from "./config.js";
 import { readConfig } from "./config.js";
 import {
+	capabilitiesUrl,
 	hrefToPath,
 	isUnderRoot,
 	resolvePath,
@@ -191,6 +192,12 @@ export const escapeXml = (value: string): string =>
 		.replaceAll('"', "&quot;");
 
 export interface Webdav {
+	/**
+	 * Whether the server keeps deleted files in a trash the user can restore
+	 * them from: true when a Nextcloud or ownCloud server says so (asked once),
+	 * false for any other server or when it cannot be asked.
+	 */
+	keepsTrash: () => Promise<boolean>;
 	/**
 	 * The entries at `path`: the item itself with depth 0, the folder and what
 	 * is directly in it with depth 1. Never deeper.
@@ -377,7 +384,49 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 		return candidates[offers.indexOf(true)];
 	};
 
+	// Asked once per process, like the arbiter; asked again after a failed
+	// request (undefined), so a passing network error is not kept.
+	let trash: Promise<boolean> | undefined;
+	const askTrash = async (): Promise<boolean | undefined> => {
+		const config = configOrThrow();
+		const url = capabilitiesUrl(config);
+		if (!url) {
+			return false;
+		}
+		try {
+			const response = await fetchImpl(url, {
+				headers: {
+					Accept: "application/json",
+					Authorization: basicAuth(config),
+					"OCS-APIRequest": "true",
+				},
+				// Never followed: the password goes nowhere else.
+				redirect: "manual",
+			});
+			if (!response.ok) {
+				return response.status >= 300 && response.status < 400
+					? false
+					: undefined;
+			}
+			const body = (await response.json()) as {
+				ocs?: { data?: { capabilities?: { files?: { undelete?: unknown } } } };
+			};
+			return body.ocs?.data?.capabilities?.files?.undelete === true;
+		} catch {
+			// Unreachable or not JSON: undefined, so the next call asks again.
+		}
+	};
+
 	return {
+		keepsTrash() {
+			trash ??= askTrash().then((answer) => {
+				if (answer === undefined) {
+					trash = undefined;
+				}
+				return answer ?? false;
+			});
+			return trash;
+		},
 		async search(query) {
 			const config = configOrThrow();
 			arbiter ??= findArbiter();
