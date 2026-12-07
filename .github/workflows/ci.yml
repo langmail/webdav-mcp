@@ -93,6 +93,11 @@ jobs:
   smoke:
     needs: build
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [rclone, nextcloud, stalwart, apache]
+    name: smoke (${{ matrix.server }})
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -102,25 +107,15 @@ jobs:
       - run: npm ci
 
       - name: Install rclone
+        if: matrix.server == 'rclone'
         run: sudo apt-get update && sudo apt-get install -y rclone
 
-      - name: Start rclone serve webdav
-        run: |
-          mkdir -p "$RUNNER_TEMP/webdav"
-          rclone serve webdav "$RUNNER_TEMP/webdav" \
-            --addr 127.0.0.1:8080 --user test --pass test &
-          for _ in $(seq 1 30); do
-            curl -fsS -u test:test -X PROPFIND -H "Depth: 0" http://127.0.0.1:8080/ >/dev/null && exit 0
-            sleep 0.5
-          done
-          echo "rclone serve webdav failed to start" >&2
-          exit 1
+      - name: Start ${{ matrix.server }}
+        run: scripts/smoke-server.sh "${{ matrix.server }}" > .env
 
       - name: Run smoke
-        run: |
-          cat > .env <<EOF
-          WEBDAV_URL=http://127.0.0.1:8080/
-          WEBDAV_USERNAME=test
-          WEBDAV_PASSWORD=test
-          EOF
-          npm run smoke
+        run: npm run smoke
+
+      - name: Server logs
+        if: failure() && matrix.server != 'rclone'
+        run: docker logs "webdav-smoke-${{ matrix.server }}" || true
