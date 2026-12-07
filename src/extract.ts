@@ -3,6 +3,7 @@
 // bytes are UTF-8 text at all. Pure JavaScript libraries only, so an `npx`
 // install never needs a native build.
 
+import { unzipSync } from "fflate";
 import mammoth from "mammoth";
 import readXlsxFile from "read-excel-file/node";
 import { extractText, getDocumentProxy } from "unpdf";
@@ -39,8 +40,55 @@ const csvCell = (value: Cell): string => {
 	return NEEDS_QUOTES.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 
-/** Each sheet of an Excel (.xlsx) workbook as a `# Sheet: name` line and CSV. */
+/**
+ * The most cells a workbook's sheets may span. read-excel-file fills every
+ * sheet out to its furthest cell, so one stray cell at XFD1048576 would take
+ * more memory than the process has.
+ */
+const MAX_SHEET_CELLS = 2_000_000;
+
+/** A workbook with a sheet that spans more than MAX_SHEET_CELLS. */
+export class TooManyCellsError extends Error {
+	override name = "TooManyCellsError";
+}
+
+const CELL_REF = /<c\b[^>]*?\br="(?<column>[A-Z]{1,3})(?<row>\d+)"/gu;
+
+const columnNumber = (letters: string): number =>
+	[...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+
+/** The most cells any sheet of a workbook spans, rows times columns. */
+function largestSheet(bytes: Uint8Array): number {
+	const sheets = unzipSync(bytes, {
+		filter: ({ name }) =>
+			name.startsWith("xl/worksheets/") && name.endsWith(".xml"),
+	});
+	let largest = 0;
+	for (const xml of Object.values(sheets)) {
+		let rows = 0;
+		let columns = 0;
+		for (const { groups } of Buffer.from(xml)
+			.toString("utf8")
+			.matchAll(CELL_REF)) {
+			rows = Math.max(rows, Number(groups?.row ?? 0));
+			columns = Math.max(columns, columnNumber(groups?.column ?? ""));
+		}
+		largest = Math.max(largest, rows * columns);
+	}
+	return largest;
+}
+
+/**
+ * Each sheet of an Excel (.xlsx) workbook as a `# Sheet: name` line and CSV.
+ * Throws a TooManyCellsError rather than build a sheet past MAX_SHEET_CELLS.
+ */
 export async function xlsxSheets(bytes: Uint8Array): Promise<string[]> {
+	const cells = largestSheet(bytes);
+	if (cells > MAX_SHEET_CELLS) {
+		throw new TooManyCellsError(
+			`a sheet spans ${cells} cells, more than the ${MAX_SHEET_CELLS} read_file reads`
+		);
+	}
 	const sheets = await readXlsxFile(Buffer.from(bytes));
 	return sheets.map(({ data, sheet }) =>
 		[
@@ -51,6 +99,24 @@ export async function xlsxSheets(bytes: Uint8Array): Promise<string[]> {
 }
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
+
+/**
+ * The text of a text file: UTF-16 when it starts with that byte order mark,
+ * else UTF-8, else Windows-1252 (what Excel and Notepad on Windows save).
+ */
+export function decodeText(bytes: Uint8Array): string {
+	if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+		return new TextDecoder("utf-16le").decode(bytes);
+	}
+	if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+		return new TextDecoder("utf-16be").decode(bytes);
+	}
+	try {
+		return utf8.decode(bytes);
+	} catch {
+		return new TextDecoder("windows-1252").decode(bytes);
+	}
+}
 
 /**
  * Whether `bytes`, the start of a file, look like UTF-8 text: no NUL byte and

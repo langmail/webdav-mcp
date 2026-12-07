@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { CallToolResult } from "@modelcontextprotocol/server";
+import { unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { entry, fakeWebdav } from "./fake-webdav.js";
 import { MAX_CHARS, MAX_IMAGE_BYTES, readFile } from "./read-file.js";
@@ -40,12 +41,13 @@ function setup(extra: Record<string, Uint8Array | string> = {}) {
 }
 
 describe("read_file", () => {
-	it("returns a text file with its kind, size, modified time and ETag", async () => {
+	it("returns a text file with its kind, size, modified time and listed ETag", async () => {
 		const { webdav } = setup();
 		const result = await readFile(webdav, { path: "Docs/notes.txt" });
 		expect(result.isError).toBeFalsy();
 		expect(metaOf(result)).toEqual({
-			etag: '"get-etag"',
+			// PROPFIND's, not GET's, which a gzipping server changes.
+			etag: '"propfind-etag"',
 			kind: "text",
 			lines: { from: 1, to: 10, total: 10 },
 			modified: "2025-03-31T10:00:00.000Z",
@@ -126,18 +128,68 @@ describe("read_file", () => {
 		expect(contentOf(result)).toContain("The rent is EUR 950 per month.");
 	});
 
-	it("returns an Excel workbook as CSV per sheet, one sheet at a time if asked", async () => {
+	it("returns an Excel workbook as CSV per sheet, with the line each starts on", async () => {
 		const { webdav } = setup();
 		const all = await readFile(webdav, { path: "/Docs/Budget.xlsx" });
-		expect(metaOf(all).sheets).toEqual({ from: 1, to: 2, total: 2 });
+		expect(metaOf(all).sheets).toEqual([
+			{ line: 1, name: "Expenses" },
+			{ line: 6, name: "Income" },
+		]);
+		expect(metaOf(all).lines).toEqual({ from: 1, to: 8, total: 8 });
 		expect(contentOf(all)).toContain('"Rent, flat",950');
 		const income = await readFile(webdav, {
-			from: 2,
+			from: 6,
 			path: "/Docs/Budget.xlsx",
 		});
 		expect(contentOf(income)).toBe(
 			"# Sheet: Income\nSource,Amount\nSalary,4200"
 		);
+	});
+
+	it("does not build a sheet that spans too many cells", async () => {
+		const zip = unzipSync(fixture("budget.xlsx"));
+		const sheet = Buffer.from(
+			zip["xl/worksheets/sheet1.xml"] as Uint8Array
+		).toString();
+		zip["xl/worksheets/sheet1.xml"] = new TextEncoder().encode(
+			sheet.replace(
+				"</sheetData>",
+				'<row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData>'
+			)
+		);
+		const { webdav } = setup({ "/Docs/Stray.xlsx": zipSync(zip) });
+		const result = await readFile(webdav, { path: "/Docs/Stray.xlsx" });
+		expect(result.isError).toBeFalsy();
+		expect(metaOf(result).note).toContain("too large to read here");
+		expect(metaOf(result).note).toContain("download_file");
+	});
+
+	it("decodes UTF-16 and Windows-1252 text", async () => {
+		const utf16 = Buffer.concat([
+			Buffer.from([0xff, 0xfe]),
+			Buffer.from("Größe\r\nZeile 2", "utf16le"),
+		]);
+		const cp1252 = Buffer.from([
+			0x4d, 0xfc, 0x6c, 0x6c, 0x65, 0x72, 0x3b, 0x80,
+		]);
+		const { webdav } = setup({ "/Docs/a.txt": utf16, "/Docs/b.csv": cp1252 });
+		expect(contentOf(await readFile(webdav, { path: "/Docs/a.txt" }))).toBe(
+			"Größe\nZeile 2"
+		);
+		expect(contentOf(await readFile(webdav, { path: "/Docs/b.csv" }))).toBe(
+			"Müller;€"
+		);
+	});
+
+	it("stops at the limit when the server lists no size", async () => {
+		const big = new Uint8Array(MAX_IMAGE_BYTES + 1);
+		const { webdav } = fakeWebdav([{ ...entry("/big.png"), size: undefined }], {
+			content: { "/big.png": big },
+		});
+		const result = await readFile(webdav, { path: "/big.png" });
+		expect(result.isError).toBeFalsy();
+		expect(result.content).toHaveLength(1);
+		expect(metaOf(result).note).toContain("download_file");
 	});
 
 	it("returns an image as image content", async () => {

@@ -58,6 +58,7 @@
 	"dependencies": {
 		"@modelcontextprotocol/server": "2.4.0",
 		"fast-xml-parser": "5.12.1",
+		"fflate": "0.8.4",
 		"mammoth": "1.13.1",
 		"read-excel-file": "9.3.24",
 		"unpdf": "2.2.3",
