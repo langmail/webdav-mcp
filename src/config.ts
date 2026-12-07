@@ -96,7 +96,7 @@ function rootPath(baseUrl: URL, root: string | undefined): string {
 
 /** The error every tool call returns while the settings have `problems`. */
 const setupErrorText = (problems: string[]): string =>
-	`webdav-mcp is not set up: ${problems.join("; ")}, so it cannot reach the WebDAV server. Nothing was read or changed. Set WEBDAV_URL, WEBDAV_USERNAME and WEBDAV_PASSWORD in this server's environment in the MCP client's config, or in a .env file, then restart the server. WEBDAV_ROOT is optional and confines every tool to one folder.`;
+	`webdav-mcp is not set up: ${problems.join("; ")}, so it cannot reach the WebDAV server. Nothing was read or changed. Set WEBDAV_URL, WEBDAV_USERNAME and WEBDAV_PASSWORD in this server's environment in the MCP client's config, then restart the server. WEBDAV_ROOT is optional and confines every tool to one folder.`;
 
 /** The line logged on stderr once the server is up. */
 export function startLine(level: string, result: ConfigResult): string {

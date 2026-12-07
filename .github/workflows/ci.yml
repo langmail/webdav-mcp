@@ -77,6 +77,8 @@ jobs:
         run: npm ci
       - name: Build
         run: npm run build
+      - name: Check the tool docs in README.md
+        run: npm run docs:check
 
   test:
     needs: build
@@ -119,3 +121,71 @@ jobs:
       - name: Server logs
         if: failure() && matrix.server != 'rclone'
         run: docker logs "webdav-smoke-${{ matrix.server }}" || true
+
+  release:
+    needs: [lint-and-format, knip, build, test, smoke]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Job-level permissions replace the workflow's read-only ones.
+    permissions:
+      contents: write # Push the release commit and tag, create the GitHub release
+      issues: write # Comment on resolved issues
+      pull-requests: write # Comment on merged PRs
+      id-token: write # npm trusted publishing and the MCP Registry login
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          # Deploy key is a bypass actor on the main ruleset; GITHUB_TOKEN can't push the release commit
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - uses: actions/setup-node@v7
+        with:
+          # The same Node as every other job; npm trusted publishing needs npm 11.5 or later
+          node-version: "26"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build
+      # With no tag, semantic-release's first version is 1.0.0. A v0.0.0 tag
+      # on the root commit makes the first release a minor one: 0.1.0.
+      - name: Seed v0.0.0
+        run: |
+          if [ -z "$(git tag --list 'v*')" ]; then
+            git tag v0.0.0 "$(git rev-list --max-parents=0 HEAD)"
+            git push origin v0.0.0
+          fi
+      - name: Release
+        id: release
+        run: |
+          before=$(jq -r .version package.json)
+          npx semantic-release --repository-url git@github.com:langmail/webdav-mcp.git
+          after=$(jq -r .version package.json)
+          # @semantic-release/npm writes the new version into package.json only when it releases
+          if [ "$after" != "$before" ]; then echo "version=$after" >> "$GITHUB_OUTPUT"; fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LEFTHOOK: "0"
+      # The registry checks that the npm version exists, and npm can answer
+      # 404 for a minute or more right after publishing.
+      - name: Wait for the version on npm
+        if: steps.release.outputs.version != ''
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          for _ in $(seq 1 40); do
+            npm view "webdav-mcp@$VERSION" version >/dev/null 2>&1 && exit 0
+            echo "Waiting for webdav-mcp@$VERSION on npm..."
+            sleep 15
+          done
+          echo "webdav-mcp@$VERSION did not appear on npm within 10 minutes" >&2
+          exit 1
+      # Runs here because a release created with GITHUB_TOKEN starts no other workflow
+      - name: Publish to MCP Registry
+        if: steps.release.outputs.version != ''
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          MCP_PUBLISHER_VERSION: v1.8.23
+        run: |
+          jq --arg v "$VERSION" '.version = $v | .packages[0].version = $v' server.json > server.tmp && mv server.tmp server.json
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
