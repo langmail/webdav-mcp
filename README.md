@@ -37,6 +37,18 @@ Its siblings for calendars, contacts and mail are
 [carddav-mcp](https://github.com/langmail/carddav-mcp) and
 [imap-mcp](https://github.com/langmail/imap-mcp).
 
+## Requirements
+
+webdav-mcp needs Node `^22.20.0 || >=24.5.0`, whose bundled OpenSSL offers
+post-quantum key exchange (`X25519MLKEM768`) over HTTPS. On a runtime without
+it, the server still starts and warns on stderr.
+
+`WEBDAV_URL` should be `https://`. A plain `http://` URL works for this
+computer (`localhost`, `127.0.0.1`, `::1`); for any other host the server
+refuses it, because the password and files would cross the network
+unencrypted. To allow that on purpose, for example for a server on your own
+network, set `WEBDAV_ALLOW_HTTP=true`.
+
 ## License
 
 MIT OR Apache-2.0, at your option. See [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).

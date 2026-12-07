@@ -4,7 +4,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { parseAccess } from "./access.js";
-import { readConfig, startLine } from "./config.js";
+import { offersPostQuantum, readConfig, startLine } from "./config.js";
 import { createServer } from "./server.js";
 import { createWebdav } from "./webdav.js";
 
@@ -20,7 +20,7 @@ export async function main(
 	const server = createServer(access.level, createWebdav(env));
 	await server.connect(new StdioServerTransport());
 	// stdout is the MCP transport, so the log goes to stderr.
-	console.error(startLine(access.level, readConfig(env)));
+	console.error(startLine(access.level, readConfig(env), offersPostQuantum()));
 }
 
 /**
