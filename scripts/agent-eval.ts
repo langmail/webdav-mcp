@@ -1,6 +1,7 @@
 // Shared by the agent evals: runs one `claude -p` turn against a webdav-mcp
 // server and collects the webdav tool calls it made.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { createServer } from "node:net";
 
 const TOOL_PREFIX = "mcp__webdav__";
 
@@ -105,3 +106,75 @@ export function ask(prompt: string, mcpConfig: string): Turn {
 		};
 	}
 }
+
+/** A free TCP port on 127.0.0.1. */
+export function freePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const probe = createServer();
+		probe.once("error", reject);
+		probe.listen(0, "127.0.0.1", () => {
+			const address = probe.address();
+			probe.close(() =>
+				typeof address === "object" && address
+					? resolve(address.port)
+					: reject(new Error("no port"))
+			);
+		});
+	});
+}
+
+/** Serves `root` with its own `rclone serve webdav`, user and password "eval". */
+export async function serve(root: string, port: number) {
+	const rclone = spawn(
+		"rclone",
+		[
+			"serve",
+			"webdav",
+			root,
+			"--addr",
+			`127.0.0.1:${port}`,
+			"--user",
+			"eval",
+			"--pass",
+			"eval",
+		],
+		{ stdio: "ignore" }
+	);
+	const url = `http://127.0.0.1:${port}/`;
+	const deadline = Date.now() + 10_000;
+	const waitUntilUp = async (): Promise<void> => {
+		const up = await fetch(url, { method: "OPTIONS" }).then(
+			() => true,
+			() => false
+		);
+		if (up) {
+			return;
+		}
+		if (Date.now() > deadline) {
+			rclone.kill();
+			throw new Error("rclone serve webdav did not start");
+		}
+		await new Promise((r) => setTimeout(r, 200));
+		await waitUntilUp();
+	};
+	await waitUntilUp();
+	return { rclone, url };
+}
+
+/** The `--mcp-config` for `server` (a built index.js) reaching `url`. */
+export const mcpConfigFor = (server: string, url: string): string =>
+	JSON.stringify({
+		mcpServers: {
+			webdav: {
+				args: [server],
+				command: "node",
+				env: {
+					PATH: process.env.PATH ?? "",
+					WEBDAV_PASSWORD: "eval",
+					WEBDAV_URL: url,
+					WEBDAV_USERNAME: "eval",
+				},
+				type: "stdio",
+			},
+		},
+	});

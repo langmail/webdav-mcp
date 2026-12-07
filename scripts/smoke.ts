@@ -94,6 +94,23 @@ async function checkTools(
 			}
 			log(`${calls[i]?.name} found the file`);
 		}
+		const read = await client.callTool({
+			arguments: { path: file },
+			name: "read_file",
+		});
+		const [meta, content] = read.content as { text?: string }[];
+		const { etag, path } = JSON.parse(meta?.text ?? "{}");
+		if (
+			read.isError ||
+			path !== file ||
+			!etag ||
+			content?.text !== "webdav-mcp smoke"
+		) {
+			throw new Error(
+				`read_file did not read ${file}: ${JSON.stringify(read)}`
+			);
+		}
+		log("read_file read the file", { etag });
 	} finally {
 		await client.close();
 	}
