@@ -4,7 +4,9 @@
 // environment, the WebDAV layer lists a folder it just filled, the
 // list_folder and search_files tools find the file in it and read_file reads
 // it, and create_folder, save_file, download_file, move_files, copy_files
-// and rename_file write without replacing anything. Everything it creates sits in one `webdav-mcp-smoke-<uuid>`
+// and rename_file write without replacing anything, replace_file replaces
+// only the version it was given and delete_files deletes. Everything it
+// creates sits in one `webdav-mcp-smoke-<uuid>`
 // folder, deleted at the end, and one local temporary folder.
 
 import { randomBytes, randomUUID } from "node:crypto";
@@ -219,6 +221,49 @@ async function checkWrites(client: Client, folder: string, file: string) {
 		rmSync(local, { force: true, recursive: true });
 	}
 	await checkOrganize(client, folder);
+	await checkReplaceAndDelete(client, notes, saved.etag);
+}
+
+/**
+ * replace_file, refusing an ETag that is not the file's, and delete_files,
+ * safe to call again.
+ */
+async function checkReplaceAndDelete(
+	client: Client,
+	notes: string,
+	etag: string
+) {
+	const replaced = JSON.parse(
+		await callOk(client, "replace_file", {
+			etag,
+			path: notes,
+			text: "# Notes\n- more\n",
+		})
+	);
+	if (replaced.size !== 15 || !replaced.etag || replaced.etag === etag) {
+		throw new Error(`replace_file returned ${JSON.stringify(replaced)}`);
+	}
+	// The ETag from before the change is stale now.
+	await refused(
+		client,
+		"replace_file",
+		{ etag, path: notes, text: "lost" },
+		"Nothing was written"
+	);
+	log("replace_file replaced the file and refused a stale ETag", {
+		etag: replaced.etag,
+	});
+
+	const deleted = await callOk(client, "delete_files", { paths: [notes] });
+	expectStatuses("delete_files", deleted, ["deleted"]);
+	expectStatuses(
+		"delete_files again",
+		await callOk(client, "delete_files", { paths: [notes] }),
+		["not_found"]
+	);
+	log("delete_files deleted the file, then found nothing to delete", {
+		deleted_to: JSON.parse(deleted).deleted_to,
+	});
 }
 
 /** The statuses in a move_files or copy_files result. */

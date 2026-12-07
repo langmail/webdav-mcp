@@ -141,6 +141,26 @@ export function searchArbiterCandidates(config: WebdavConfig): URL[] {
 	return [root, davRoot];
 }
 
+/** Everything before `remote.php/` in a Nextcloud or ownCloud WebDAV URL. */
+const REMOTE_PHP = /^(?<base>.*\/)remote\.php\//u;
+
+/**
+ * Where a Nextcloud or ownCloud server says what it offers (its OCS
+ * capabilities, which tell whether it keeps a trash), or undefined for
+ * another server. Like the search arbiter, it sits above WEBDAV_URL on the
+ * same origin; only a GET for the capabilities ever goes there.
+ */
+export function capabilitiesUrl(config: WebdavConfig): URL | undefined {
+	const base = REMOTE_PHP.exec(config.baseUrl.pathname)?.groups?.base;
+	if (base === undefined) {
+		return;
+	}
+	const url = new URL(config.baseUrl.origin);
+	url.pathname = `${base}ocs/v2.php/cloud/capabilities`;
+	url.search = "format=json";
+	return url;
+}
+
 /**
  * The agent's path for an href from a server response (absolute or a path),
  * decoded and without a trailing slash, or undefined when the href is on

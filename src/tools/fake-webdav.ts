@@ -1,7 +1,8 @@
 // A Webdav for tool tests: a tree of entries in memory, listed the way a
 // server answers PROPFIND Depth 1, an optional SEARCH, GET of the files
-// given content, PUT and MKCOL, which add to the tree, and MOVE and COPY,
-// which refuse to replace anything when sent Overwrite: F.
+// given content, PUT and MKCOL, which add to the tree (PUT honours If-Match
+// and If-None-Match), DELETE, and MOVE and COPY, which refuse to replace
+// anything when sent Overwrite: F.
 
 import type { Entry, SearchQuery, Webdav } from "../webdav.js";
 import { WebdavError } from "../webdav.js";
@@ -28,16 +29,18 @@ export function fakeWebdav(
 		/** Path → the bytes GET returns. */
 		content?: Record<string, Uint8Array | string>;
 		failing?: string[];
-		/** Path → the status MOVE or COPY of it answers, such as 207 or 423. */
+		/** Path → the status MOVE, COPY or DELETE of it answers, such as 207 or 423. */
 		transferStatus?: Record<string, number>;
 		search?: (query: SearchQuery) => Promise<Entry[] | undefined>;
+		/** Whether the server reports a trash. */
+		trash?: boolean;
 	} = {}
 ) {
 	const all = [entry("/"), ...entries];
 	const listed: string[] = [];
 	/** Each GET's path and Range header. */
 	const gets: { path: string; range: string | null }[] = [];
-	/** Each PUT, MKCOL, MOVE and COPY, with its headers and destination. */
+	/** Each PUT, MKCOL, DELETE, MOVE and COPY, with its headers and destination. */
 	const writes: {
 		destination?: string;
 		headers: Headers;
@@ -71,10 +74,19 @@ export function fakeWebdav(
 		if (self && headers.get("if-none-match") === "*") {
 			return fail(412, `${path} exists`);
 		}
+		const ifMatch = headers.get("if-match");
+		if (ifMatch && ifMatch !== self?.etag) {
+			return fail(412, `${path} changed`);
+		}
 		const body = typeof init?.body === "function" ? init.body() : init?.body;
 		const bytes = new Uint8Array(await new Response(body).arrayBuffer());
 		content[path] = bytes;
-		all.push({ ...entry(path, undefined, bytes.length), etag: '"saved"' });
+		const saved = { ...entry(path, undefined, bytes.length), etag: '"saved"' };
+		if (self) {
+			Object.assign(self, saved);
+			return new Response(null, { status: 204 });
+		}
+		all.push(saved);
 		return new Response(null, { status: 201 });
 	};
 	/** Moves (or copies) `path` and everything under it to `to`. */
@@ -130,7 +142,30 @@ export function fakeWebdav(
 		relocate(method === "MOVE", path, to);
 		return Promise.resolve(new Response(null, { status: 201 }));
 	};
+	/** DELETE `path` and everything under it. */
+	const remove = (path: string): Promise<Response> => {
+		writes.push({ headers: new Headers(), method: "DELETE", path });
+		const status = options.transferStatus?.[path];
+		if (status && status >= 400) {
+			return fail(status, `DELETE ${path} refused`);
+		}
+		if (status) {
+			return Promise.resolve(new Response(null, { status }));
+		}
+		if (!all.some((e) => e.path === path)) {
+			return fail(404, `${path} missing`);
+		}
+		const gone = all.filter(
+			(e) => e.path === path || e.path.startsWith(`${path}/`)
+		);
+		for (const e of gone) {
+			delete content[e.path];
+			all.splice(all.indexOf(e), 1);
+		}
+		return Promise.resolve(new Response(null, { status: 204 }));
+	};
 	const webdav: Webdav = {
+		keepsTrash: () => Promise.resolve(options.trash ?? false),
 		propfind(path, depth) {
 			listed.push(path);
 			const self = all.find((e) => e.path === path);
@@ -154,6 +189,9 @@ export function fakeWebdav(
 			}
 			if (method === "MOVE" || method === "COPY") {
 				return transfer(method, path, init);
+			}
+			if (method === "DELETE") {
+				return remove(path);
 			}
 			const body = content[path];
 			if (method !== "GET" || body === undefined) {
