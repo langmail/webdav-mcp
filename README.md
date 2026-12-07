@@ -37,6 +37,44 @@ Its siblings for calendars, contacts and mail are
 [carddav-mcp](https://github.com/langmail/carddav-mcp) and
 [imap-mcp](https://github.com/langmail/imap-mcp).
 
+## Supported servers
+
+### Tested
+
+Every pull request runs each tool against these servers in CI
+([`scripts/smoke-server.sh`](scripts/smoke-server.sh) starts them).
+
+| Server | `WEBDAV_URL` | `WEBDAV_USERNAME` | Password | What differs |
+| --- | --- | --- | --- | --- |
+| [Nextcloud](https://docs.nextcloud.com/server/latest/user_manual/en/files/access_webdav.html) | `https://cloud.example.com/remote.php/dav/files/<user>/` | Your user ID, as Files › Settings › WebDAV shows it in the URL | An app password (Settings › Security › Devices & sessions); required with two-factor login | `search_files` uses the server's search, one request for the whole tree. Deleted files go to the trash. |
+| [Stalwart](https://stalw.art/docs/collaboration/file-storage) | `https://mail.example.com/dav/file/you%40example.com/`, with the account's full address in the path | Your full email address | Your account password, or an app password from the account settings | Uploads above about 25 MB are refused by default. No search across the tree, so `search_files` walks the folders. Deletions are permanent. |
+| [Apache httpd](https://httpd.apache.org/docs/2.4/mod/mod_dav.html) with mod_dav | The URL your administrator set up, such as `https://files.example.com/dav/` | The user in the server's password file | That user's password | `search_files` walks the folders. Deletions are permanent. |
+| [rclone serve webdav](https://rclone.org/commands/rclone_serve_webdav/) | `http://127.0.0.1:8080/` or wherever it listens | `--user` | `--pass` | `search_files` walks the folders. Deletions are permanent. |
+
+### Not tested
+
+These offer WebDAV and should work; the URLs are the ones the providers
+document. Tell us in an [issue](https://github.com/langmail/webdav-mcp/issues)
+if one does not.
+
+| Server | `WEBDAV_URL` | Notes |
+| --- | --- | --- |
+| Synology DSM | `https://nas.example.com:5006/` | Install the WebDAV Server package and enable HTTPS; log in with your DSM user. |
+| ownCloud | `https://cloud.example.com/remote.php/dav/files/<user>/` | Use an app password with two-factor login. Deleted files go to the trash. |
+| OpenCloud | `https://cloud.example.com/remote.php/webdav/` | The administrator has to enable basic auth (`PROXY_ENABLE_BASIC_AUTH=true`). |
+| Fastmail | `https://myfiles.fastmail.com/` | Your Fastmail address and an app password with Files access. |
+| Hetzner Storage Box | `https://<user>.your-storagebox.de/` | Enable WebDAV in the Storage Box settings; the username is `u123456`-style. |
+| Koofr | `https://app.koofr.net/dav/Koofr/` | An app password from Preferences › Password. |
+| pCloud | `https://ewebdav.pcloud.com/` (EU) or `https://webdav.pcloud.com/` (US) | Your pCloud email and password. |
+| mailbox.org | `https://dav.mailbox.org/servlet/webdav.infostore/` | Your full mailbox.org address. |
+| kDrive | `https://<kdrive-id>.connect.kdrive.infomaniak.com/` | An app password when two-factor login is on. |
+| Yandex Disk | `https://webdav.yandex.ru/` | An app password for Files. |
+
+### No WebDAV
+
+Google Drive, Dropbox, iCloud Drive, OneDrive and Box offer no WebDAV
+access, so webdav-mcp cannot reach them.
+
 ## License
 
 MIT OR Apache-2.0, at your option. See [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).
