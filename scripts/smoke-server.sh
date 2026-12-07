@@ -20,7 +20,8 @@ HTTPD_IMAGE="httpd:2.4.71"
 
 log() { echo "smoke-server: $*" >&2; }
 
-# A fresh password for each run, so none sits in the repository.
+# A fresh password for each run of the servers that keep one in a database,
+# so none sits in the repository.
 new_password() { echo "smoke-$(openssl rand -hex 12)"; }
 
 # Waits until `url` answers PROPFIND Depth 0 with 207 for `user:pass`.
@@ -42,12 +43,16 @@ settings() {
 	printf 'WEBDAV_URL=%s\nWEBDAV_USERNAME=%s\nWEBDAV_PASSWORD=%s\n' "$1" "$2" "$3"
 }
 
+# Port 8084, so it runs next to the dev stack's rclone on 8080.
 start_rclone() {
 	mkdir -p "$work/files"
-	rclone serve webdav "$work/files" --addr 127.0.0.1:8080 \
+	rclone serve webdav "$work/files" --addr 127.0.0.1:8084 \
 		--user test --pass test >"$work/rclone.log" 2>&1 &
-	wait_for_dav http://127.0.0.1:8080/ test:test 30
-	settings http://127.0.0.1:8080/ test test
+	wait_for_dav http://127.0.0.1:8084/ test:test 30 || {
+		cat "$work/rclone.log" >&2
+		return 1
+	}
+	settings http://127.0.0.1:8084/ test test
 }
 
 start_nextcloud() {
@@ -151,10 +156,11 @@ for name, result, _ in r.get("methodResponses", []):
 	log "PROPFIND /dav/file/: $listing"
 	url="$(printf '%s' "$listing" | python3 -c '
 import re, sys
-hrefs = [h for h in re.findall(r"<[^>]*href>([^<]+)</", sys.stdin.read()) if h.rstrip("/") != "/dav/file"]
-print(hrefs[0] if hrefs else "")
+from urllib.parse import urlparse
+hrefs = [urlparse(h).path for h in re.findall(r"<[^>]*href>([^<]+)</", sys.stdin.read())]
+print(next((h for h in hrefs if h.rstrip("/") != "/dav/file"), ""))
 ')"
-	url="http://127.0.0.1:8082${url:-/dav/file/${user%@*}/}"
+	url="http://127.0.0.1:8082${url:-/dav/file/${user/@/%40}/}"
 	wait_for_dav "$url" "$user:$password" 30 || {
 		docker logs webdav-smoke-stalwart >&2
 		return 1
@@ -178,7 +184,13 @@ start_apache() {
 }
 
 case "$server" in
-rclone | nextcloud | stalwart | apache) "start_$server" ;;
+rclone | nextcloud | stalwart | apache)
+	# A container left from an earlier run would hold the name and the port.
+	if [ "$server" != rclone ]; then
+		docker rm -f "webdav-smoke-$server" >/dev/null 2>&1 || true
+	fi
+	"start_$server"
+	;;
 *)
 	echo "Usage: $0 rclone|nextcloud|stalwart|apache" >&2
 	exit 2
