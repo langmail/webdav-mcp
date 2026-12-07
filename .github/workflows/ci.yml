@@ -77,6 +77,8 @@ jobs:
         run: npm ci
       - name: Build
         run: npm run build
+      - name: Check the tool docs in README.md
+        run: npm run docs:check
 
   test:
     needs: build
@@ -121,7 +123,7 @@ jobs:
         run: docker logs "webdav-smoke-${{ matrix.server }}" || true
 
   release:
-    needs: [lint-and-format, knip, test, smoke]
+    needs: [lint-and-format, knip, build, test, smoke]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # Job-level permissions replace the workflow's read-only ones.

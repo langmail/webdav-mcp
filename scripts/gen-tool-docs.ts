@@ -26,6 +26,7 @@ const LEVEL_TEXT: Record<string, string> = {
 };
 
 interface JsonSchema {
+	anyOf?: JsonSchema[];
 	default?: unknown;
 	description?: string;
 	enum?: unknown[];
@@ -46,6 +47,9 @@ interface Tool {
 function typeOf(schema: JsonSchema): string {
 	if (schema.enum) {
 		return `one of ${schema.enum.map((v) => `\`${String(v)}\``).join(", ")}`;
+	}
+	if (schema.anyOf) {
+		return [...new Set(schema.anyOf.map(typeOf))].join(" or ");
 	}
 	if (schema.type === "array" && schema.items) {
 		return `array of ${typeOf(schema.items)}`;

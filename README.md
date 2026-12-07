@@ -146,7 +146,7 @@ For several WebDAV accounts, or several folders with different access levels, ad
 
 ## Configuration
 
-webdav-mcp reads its settings from the environment, or from a `.env` file in the directory it starts in.
+webdav-mcp reads its settings from its environment, which your MCP client sets from the `env` block of its configuration.
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
@@ -186,7 +186,7 @@ For example, to start the server read-only:
 
 ### Credentials
 
-Your username and password stay in your MCP client's configuration (or a `.env` file) on your computer, and webdav-mcp sends them only to the origin of `WEBDAV_URL`: it follows no redirect to another host, scheme or port. Use an app password wherever your server offers one, as Nextcloud, ownCloud, Stalwart, Fastmail and Koofr do: it can be revoked without changing your account password, and servers with two-factor login accept nothing else.
+Your username and password stay in your MCP client's configuration on your computer, and webdav-mcp sends them only to the origin of `WEBDAV_URL`: it follows no redirect to another host, scheme or port. Use an app password wherever your server offers one, as Nextcloud, ownCloud, Stalwart, Fastmail and Koofr do: it can be revoked without changing your account password, and servers with two-factor login accept nothing else.
 
 ### File content is data, not instructions
 
@@ -270,8 +270,8 @@ Parameters:
 - `folder`, string (default `"/"`): The folder to search in, subfolders included, such as "/Documents". "/" (the default) searches everything this server can see.
 - `kind`, one of `folder`, `document`, `pdf`, `spreadsheet`, `presentation`, `image`, `audio`, `video`, `archive`, `text` (optional): Only this kind of file, from its extension and content type: document (Word, OpenDocument text, Pages), pdf, spreadsheet (Excel, CSV, Numbers), presentation, image, audio, video, archive (zip and the like) or text. "folder" finds folders instead of files. Leave out for files of every kind.
 - `limit`, integer (default `25`): The most files to return, 1–200.
-- `modified_after`, value (optional): Only files last modified on or after this date or time, such as 2025-01-01. A date alone means its start, in UTC. For "from 2025", pass 2025-01-01 here and 2026-01-01 as modified_before.
-- `modified_before`, value (optional): Only files last modified before this date or time (not on it), such as 2026-01-01. A date alone means its start, in UTC.
+- `modified_after`, string (optional): Only files last modified on or after this date or time, such as 2025-01-01. A date alone means its start, in UTC. For "from 2025", pass 2025-01-01 here and 2026-01-01 as modified_before.
+- `modified_before`, string (optional): Only files last modified before this date or time (not on it), such as 2026-01-01. A date alone means its start, in UTC.
 - `name`, string (optional): Words from the file name, such as "invoice" or "lease contract". A file matches when its name holds every word, in any case and anywhere in the name ("invoice" also finds "Invoices_March.pdf"). Use the singular of a word, and put a year or date in modified_after and modified_before rather than here, unless the user says it is in the name. Leave out to match every name.
 - `sort`, one of `newest`, `oldest`, `name` (default `"newest"`): newest (the default) or oldest by modified time, or name (A to Z).
 
@@ -402,7 +402,7 @@ The [hosted Langmail](https://langmail.me/?ref=webdav-mcp) is a service of its o
 ### How does webdav-mcp differ from other WebDAV or Nextcloud MCP servers?
 
 - It works on any WebDAV server, not one product: it lists folders one level at a time, which every server allows, and uses the server's own search where it has one (Nextcloud).
-- File bytes never pass through the conversation as base64. The agent gets text, the text of PDF, Word and Excel files, and small images; other files move between your computer and the server by path with `download_file` and `save_file`.
+- Files do not pass through the conversation as base64, except small images to look at. The agent gets text and the text of PDF, Word and Excel files; other files move between your computer and the server by path with `download_file` and `save_file`.
 - Overwriting and deleting are tools of their own, and [access levels](#access-levels) take them away. Moving, copying and renaming never replace anything.
 - Paths are what the agent works with, confined to one folder, and the password goes only to your server.
 - It has no sharing, no search inside file contents and no trash or versions yet, and serves one account per server entry.
