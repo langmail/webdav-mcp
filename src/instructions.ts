@@ -33,7 +33,7 @@ const SECTIONS: readonly Section[] = [
 		tools: ["save_file", "create_folder"],
 	},
 	{
-		text: "To put files in another folder, use move_files; to copy them, copy_files; to change one name, rename_file. Pass every file in one call. None of them replaces a file that is there: a clash is reported as a conflict and left as it was. The folder to move or copy into must exist; make it with create_folder.",
+		text: "To put files in another folder, use move_files; to copy them, copy_files; to change one name, rename_file. Pass every file to move or copy in one call. None of them replaces what is there: move_files and copy_files report a clash as a conflict and leave it as it was, and rename_file refuses. The folder to move or copy into must exist; make it with create_folder.",
 		tools: ["move_files", "copy_files", "rename_file", "create_folder"],
 	},
 ];

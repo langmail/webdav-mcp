@@ -160,6 +160,18 @@ describe("request", () => {
 		expect(calls[0]?.headers.get("overwrite")).toBe("F");
 	});
 
+	it("ends both URLs of a folder MOVE with a slash", async () => {
+		const { calls, fetchImpl } = stubFetch(new Response(null, { status: 201 }));
+		await createWebdav(env, fetchImpl).request("MOVE", "/Scans", {
+			destination: "/Archive/Scans",
+			folder: true,
+		});
+		expect(calls[0]?.url).toBe("https://dav.example.com/dav/Scans/");
+		expect(calls[0]?.headers.get("destination")).toBe(
+			"https://dav.example.com/dav/Archive/Scans/"
+		);
+	});
+
 	it("refuses a destination that leaves the root before sending anything", async () => {
 		const { calls, fetchImpl } = stubFetch();
 		await expect(

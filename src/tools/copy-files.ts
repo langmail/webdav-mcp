@@ -12,8 +12,11 @@ import {
 	existingOf,
 	inFolder,
 	inOrder,
+	isInside,
 	MAX_BATCH,
+	NOT_FOUND,
 	nameSchema,
+	partly,
 	targetFolder,
 	transfer,
 } from "./organize.js";
@@ -25,7 +28,7 @@ import {
 	NAMES_ARE_DATA,
 } from "./result.js";
 
-const DESCRIPTION = `Copy files and folders into a folder in the user's WebDAV files, up to ${MAX_BATCH} in one call, keeping the originals. Use it for "copy the 2025 contracts to Shared" or "make a copy of budget.xlsx called budget-draft.xlsx": pass every file at once, each with an optional new name, and the folder to copy into (the same folder works with a new name); a folder is copied with everything in it. It never replaces anything: when the folder already holds something with that name, the entry is reported as a conflict with the file that is there (a note says when it has the same size, so it is probably an earlier copy), and nothing is copied for it, so calling it again is safe. Returns each entry's outcome (copied, conflict, not_found or failed) and where the copy is. The folder must exist: if it does not, nothing is copied and you can create it with create_folder. To move files without keeping the originals, use move_files; to rename one, use rename_file. ${NAMES_ARE_DATA}`;
+const DESCRIPTION = `Copy files and folders into a folder in the user's WebDAV files, up to ${MAX_BATCH} in one call, keeping the originals. Use it for "copy the 2025 contracts to Shared" or "make a copy of budget.xlsx called budget-draft.xlsx": pass every file at once, each with an optional new name, and the folder to copy into (the same folder works with a new name); a folder is copied with everything in it. It never replaces anything: when the folder already holds a file or folder with that name, the entry is reported as a conflict with what is there (a note says when it is probably an earlier copy), and nothing is copied for it, so calling it again is safe. Returns each entry's outcome (copied, conflict, not_found or failed) and where the copy is. The folder must exist: if it does not, nothing is copied and you can create it with create_folder. To move files without keeping the originals, use move_files; to rename one, use rename_file. ${NAMES_ARE_DATA}`;
 
 const inputSchema = z.object({
 	files: z
@@ -39,7 +42,7 @@ const inputSchema = z.object({
 				path: z
 					.string()
 					.describe(
-						'The file or folder to copy, such as "/Contracts/2025 Lease.pdf".'
+						'The file or folder to copy, such as "/Contracts/2025 Lease.pdf" or "Contracts/budget.xlsx".'
 					),
 			})
 		)
@@ -58,9 +61,13 @@ function conflictNote(source: Entry, there: Entry): string | undefined {
 	if (there.path === source.path) {
 		return "That is the original itself: pass a new name to copy it into its own folder.";
 	}
-	if (!(source.isFolder || there.isFolder) && source.size === there.size) {
+	if (source.isFolder !== there.isFolder) {
+		return;
+	}
+	if (!source.isFolder && source.size === there.size) {
 		return "It has the same size as the original, so it is probably an earlier copy.";
 	}
+	return "It may be an earlier copy: look at it before copying again under a new name.";
 }
 
 async function copyOne(
@@ -80,18 +87,31 @@ async function copyOne(
 			};
 		}
 		const to = inFolder(folder, name);
+		if (isInside(folder, path)) {
+			return {
+				note: "A folder cannot be copied into itself.",
+				path,
+				status: "failed",
+			};
+		}
 		const [source, there] = await Promise.all([
 			entryAt(webdav, path),
 			entryAt(webdav, to),
 		]);
 		if (!source) {
-			return { path, status: "not_found" };
+			return { note: NOT_FOUND, path, status: "not_found" };
 		}
 		// Looked up as well as sent with Overwrite: F, in case a server ignores
 		// that header.
 		let blocking = there;
-		if (!blocking && (await transfer(webdav, "COPY", source, to)) === "done") {
-			return { path, status: "copied", to };
+		if (!blocking) {
+			const done = await transfer(webdav, "COPY", source, to);
+			if (done === "done") {
+				return { path, status: "copied", to };
+			}
+			if (done === "partial") {
+				return { note: partly(path, to, "copied"), path, status: "failed", to };
+			}
 		}
 		blocking ??= await entryAt(webdav, to);
 		const note = blocking && conflictNote(source, blocking);

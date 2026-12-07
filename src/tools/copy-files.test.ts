@@ -8,7 +8,7 @@ const parse = (result: CallToolResult) =>
 const textOf = (result: CallToolResult): string =>
 	(result.content[0] as { text: string }).text;
 
-const setup = () =>
+const setup = (transferStatus?: Record<string, number>) =>
 	fakeWebdav(
 		[
 			entry("/Contracts/"),
@@ -19,7 +19,7 @@ const setup = () =>
 			entry("/Shared/nda.pdf", undefined, 9),
 			entry("/nda.pdf", undefined, 30),
 		],
-		{ content: { "/Contracts/lease.pdf": "lease" } }
+		{ content: { "/Contracts/lease.pdf": "lease" }, transferStatus }
 	);
 
 describe("copy_files", () => {
@@ -77,11 +77,16 @@ describe("copy_files", () => {
 		expect(result.results).toEqual([
 			{
 				existing: { kind: "file", path: "/Shared/nda.pdf", size: 9 },
+				note: expect.stringContaining("may be an earlier copy"),
 				path: "/nda.pdf",
 				status: "conflict",
 				to: "/Shared/nda.pdf",
 			},
-			{ path: "/missing.pdf", status: "not_found" },
+			{
+				note: expect.stringContaining("list_folder"),
+				path: "/missing.pdf",
+				status: "not_found",
+			},
 		]);
 		expect(writes).toHaveLength(0);
 	});
@@ -111,6 +116,32 @@ describe("copy_files", () => {
 		);
 		expect(result.results[0]).toMatchObject({
 			note: expect.stringContaining("pass a new name"),
+			status: "conflict",
+		});
+	});
+
+	it("reports a folder the server copied only part of as failed", async () => {
+		const { webdav } = setup({ "/Contracts/2024": 207 });
+		const result = parse(
+			await copyFiles(webdav, {
+				files: [{ path: "/Contracts/2024" }],
+				folder: "/Shared",
+			})
+		);
+		expect(result.results[0]).toMatchObject({
+			note: expect.stringContaining("only part of this folder"),
+			status: "failed",
+		});
+	});
+
+	it("notes that an existing folder may be an earlier copy", async () => {
+		const { webdav } = setup();
+		const args = { files: [{ path: "/Contracts/2024" }], folder: "/Shared" };
+		await copyFiles(webdav, args);
+		const again = parse(await copyFiles(webdav, args));
+		expect(again.results[0]).toMatchObject({
+			existing: { kind: "folder", path: "/Shared/2024" },
+			note: expect.stringContaining("may be an earlier copy"),
 			status: "conflict",
 		});
 	});

@@ -5,7 +5,7 @@ import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { normalizePath } from "../paths.js";
 import type { Webdav } from "../webdav.js";
-import { inFolder, nameSchema, transfer } from "./organize.js";
+import { inFolder, nameSchema, partly, transfer } from "./organize.js";
 import {
 	entryAt,
 	errorResult,
@@ -65,8 +65,14 @@ export async function renameFile(
 		const taken = `${to} already exists. Nothing was renamed: rename_file never replaces anything. Pick another name.`;
 		// Looked up as well as sent with Overwrite: F, in case a server ignores
 		// that header.
-		if (there || (await transfer(webdav, "MOVE", source, to)) === "conflict") {
+		const done = there
+			? "conflict"
+			: await transfer(webdav, "MOVE", source, to);
+		if (done === "conflict") {
 			return errorResult(taken);
+		}
+		if (done === "partial") {
+			return errorResult(partly(path, to, "renamed"));
 		}
 		const renamed = await entryAt(webdav, to).catch(() => undefined);
 		return jsonResult(

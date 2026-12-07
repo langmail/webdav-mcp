@@ -305,6 +305,27 @@ async function checkOrganize(client: Client, folder: string) {
 		throw new Error(`${tax}/b.txt was replaced: ${textOf(read)}`);
 	}
 	log("rename_file renamed a file and refused a name that exists");
+
+	// A folder, with a file in it, copied and then moved.
+	expectStatuses(
+		"copy_files of a folder",
+		await callOk(client, "copy_files", {
+			files: [{ name: "Inbox copy", path: inbox }],
+			folder,
+		}),
+		["copied"]
+	);
+	expectStatuses(
+		"move_files of a folder",
+		await callOk(client, "move_files", { folder: tax, paths: [inbox] }),
+		["moved"]
+	);
+	await Promise.all(
+		[`${folder}/Inbox copy/b.txt`, `${tax}/Inbox/b.txt`].map((path) =>
+			callOk(client, "read_file", { path })
+		)
+	);
+	log("copy_files and move_files took a folder with what is in it");
 }
 
 async function smokeWebdav() {

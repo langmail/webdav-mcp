@@ -47,22 +47,23 @@ export async function targetFolder(
 }
 
 /**
- * MOVE or COPY `source` to `to` with `Overwrite: F`: "done", or "conflict"
- * when the server says something is there already.
+ * MOVE or COPY `source` to `to` with `Overwrite: F`: "done", "conflict" when
+ * the server says something is there already, or "partial" when it moved or
+ * copied only part of a folder (207 Multi-Status, RFC 4918).
  */
 export async function transfer(
 	webdav: Webdav,
 	method: "COPY" | "MOVE",
 	source: Entry,
 	to: string
-): Promise<"conflict" | "done"> {
+): Promise<"conflict" | "done" | "partial"> {
 	try {
-		await webdav.request(method, source.path, {
+		const response = await webdav.request(method, source.path, {
 			destination: to,
 			folder: source.isFolder,
 			headers: { Overwrite: "F" },
 		});
-		return "done";
+		return response.status === 207 ? "partial" : "done";
 	} catch (error) {
 		if (error instanceof WebdavError && error.status === 412) {
 			return "conflict";
@@ -70,6 +71,18 @@ export async function transfer(
 		throw error;
 	}
 }
+
+/** The note for a folder the server moved or copied only part of. */
+export const partly = (path: string, to: string, verb: string): string =>
+	`The server ${verb} only part of this folder, probably because a file in it is locked or not allowed. List ${path} and ${to} with list_folder to see what is where.`;
+
+/** Whether `folder` is `path` itself or inside it. */
+export const isInside = (folder: string, path: string): boolean =>
+	folder === path || folder.startsWith(`${path}/`);
+
+/** The note for a path the server does not have. */
+export const NOT_FOUND =
+	"Nothing is at this path. Look it up with list_folder or search_files.";
 
 /** What is in the way of a move or copy. */
 interface Existing {

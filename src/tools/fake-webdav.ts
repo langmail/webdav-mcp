@@ -28,6 +28,8 @@ export function fakeWebdav(
 		/** Path → the bytes GET returns. */
 		content?: Record<string, Uint8Array | string>;
 		failing?: string[];
+		/** Path → the status MOVE or COPY of it answers, such as 207 or 423. */
+		transferStatus?: Record<string, number>;
 		search?: (query: SearchQuery) => Promise<Entry[] | undefined>;
 	} = {}
 ) {
@@ -108,8 +110,12 @@ export function fakeWebdav(
 		const headers = new Headers(init?.headers);
 		const to = init?.destination ?? "";
 		writes.push({ destination: to, headers, method, path });
-		if (options.failing?.includes(path)) {
-			return fail(423, `${path} is locked`);
+		const status = options.transferStatus?.[path];
+		if (status && status >= 400) {
+			return fail(status, `${method} ${path} refused`);
+		}
+		if (status) {
+			return Promise.resolve(new Response(null, { status }));
 		}
 		if (!all.some((e) => e.path === path)) {
 			return fail(404, `${path} missing`);
