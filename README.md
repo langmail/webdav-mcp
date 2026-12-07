@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/langmail/webdav-mcp#license"><img alt="License" src="https://img.shields.io/github/license/langmail/webdav-mcp?style=flat-square"></a>
+  <a href="https://github.com/langmail/webdav-mcp#license"><img alt="License" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -39,4 +39,4 @@ Its siblings for calendars, contacts and mail are
 
 ## License
 
-MIT
+MIT OR Apache-2.0, at your option. See [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).
