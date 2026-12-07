@@ -161,8 +161,15 @@ export async function serve(root: string, port: number) {
 	return { rclone, url };
 }
 
-/** The `--mcp-config` for `server` (a built index.js) reaching `url`. */
-export const mcpConfigFor = (server: string, url: string): string =>
+/**
+ * The `--mcp-config` for `server` (a built index.js) reaching `url`, with
+ * `env` added to the server's environment.
+ */
+export const mcpConfigFor = (
+	server: string,
+	url: string,
+	env: Record<string, string> = {}
+): string =>
 	JSON.stringify({
 		mcpServers: {
 			webdav: {
@@ -173,6 +180,7 @@ export const mcpConfigFor = (server: string, url: string): string =>
 					WEBDAV_PASSWORD: "eval",
 					WEBDAV_URL: url,
 					WEBDAV_USERNAME: "eval",
+					...env,
 				},
 				type: "stdio",
 			},

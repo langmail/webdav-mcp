@@ -164,6 +164,29 @@ describe("request", () => {
 		expect(calls[1]?.headers.get("depth")).toBe("1");
 	});
 
+	it("makes a fresh body for each redirect it follows", async () => {
+		const bodies: unknown[] = [];
+		const fetchImpl = ((_input: URL | RequestInfo, init?: RequestInit) => {
+			bodies.push(init?.body);
+			return Promise.resolve(
+				bodies.length === 1
+					? new Response(null, {
+							headers: { location: "/dav/b.txt" },
+							status: 307,
+						})
+					: new Response(null, { status: 201 })
+			);
+		}) as typeof fetch;
+		let made = 0;
+		await createWebdav(env, fetchImpl).request("PUT", "/a.txt", {
+			body: () => {
+				made += 1;
+				return `body ${made}`;
+			},
+		});
+		expect(bodies).toEqual(["body 1", "body 2"]);
+	});
+
 	it("does not follow a redirect to another host", async () => {
 		const { calls, fetchImpl } = stubFetch(
 			Response.redirect("https://evil.example/dav/a.txt", 302)
@@ -205,11 +228,11 @@ describe("request", () => {
 		[401, "WEBDAV_USERNAME and WEBDAV_PASSWORD"],
 		[403, "sharing permissions"],
 		[404, "with list_folder"],
-		[409, "Create the folder first"],
+		[409, "create_folder"],
 		[412, "Read it again"],
-		[413, "too large"],
+		[413, "too large for the WebDAV server"],
 		[423, "locked"],
-		[507, "no space left"],
+		[507, "storage on the WebDAV server is full"],
 		[500, "HTTP 500"],
 	])("turns %i into a message that says what to do", async (status, hint) => {
 		const { fetchImpl } = stubFetch(new Response(null, { status }));

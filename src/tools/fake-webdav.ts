@@ -1,6 +1,6 @@
 // A Webdav for tool tests: a tree of entries in memory, listed the way a
-// server answers PROPFIND Depth 1, an optional SEARCH, and GET of the files
-// given content.
+// server answers PROPFIND Depth 1, an optional SEARCH, GET of the files
+// given content, and PUT and MKCOL, which add to the tree.
 
 import type { Entry, SearchQuery, Webdav } from "../webdav.js";
 import { WebdavError } from "../webdav.js";
@@ -34,6 +34,41 @@ export function fakeWebdav(
 	const listed: string[] = [];
 	/** Each GET's path and Range header. */
 	const gets: { path: string; range: string | null }[] = [];
+	/** Each PUT and MKCOL, with its headers. */
+	const writes: { headers: Headers; method: string; path: string }[] = [];
+	const content: Record<string, Uint8Array | string> = {
+		...options.content,
+	};
+	const fail = (status: number, text: string) =>
+		Promise.reject(new WebdavError(`${text} (${status})`, status));
+	const write = async (
+		method: string,
+		path: string,
+		init: Parameters<Webdav["request"]>[2]
+	): Promise<Response> => {
+		const headers = new Headers(init?.headers);
+		writes.push({ headers, method, path });
+		const self = all.find((e) => e.path === path);
+		const parent = all.find((e) => e.path === parentOf(path));
+		if (method === "MKCOL" && self) {
+			return fail(405, `${path} exists`);
+		}
+		if (!parent?.isFolder) {
+			return fail(409, `parent of ${path} missing`);
+		}
+		if (method === "MKCOL") {
+			all.push(entry(`${path}/`));
+			return new Response(null, { status: 201 });
+		}
+		if (self && headers.get("if-none-match") === "*") {
+			return fail(412, `${path} exists`);
+		}
+		const body = typeof init?.body === "function" ? init.body() : init?.body;
+		const bytes = new Uint8Array(await new Response(body).arrayBuffer());
+		content[path] = bytes;
+		all.push({ ...entry(path, undefined, bytes.length), etag: '"saved"' });
+		return new Response(null, { status: 201 });
+	};
 	const webdav: Webdav = {
 		propfind(path, depth) {
 			listed.push(path);
@@ -53,7 +88,10 @@ export function fakeWebdav(
 			return Promise.resolve([self, ...children]);
 		},
 		request(method, path, init) {
-			const body = options.content?.[path];
+			if (method === "PUT" || method === "MKCOL") {
+				return write(method, path, init);
+			}
+			const body = content[path];
 			if (method !== "GET" || body === undefined) {
 				return Promise.reject(new Error(`${method} ${path} not faked`));
 			}
@@ -67,5 +105,5 @@ export function fakeWebdav(
 		},
 		search: options.search ?? (() => Promise.resolve(undefined)),
 	};
-	return { gets, listed, webdav };
+	return { content, gets, listed, webdav, writes };
 }
