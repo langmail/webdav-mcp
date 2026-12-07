@@ -44,6 +44,7 @@
 		"check:fix": "biome check --write .",
 		"dev": "tsx --watch --env-file=.env src/index.ts",
 		"dev:webdav": "shx mkdir -p .webdav && rclone serve webdav .webdav --addr 127.0.0.1:8080 --user dev --pass dev",
+		"eval": "npm run build && tsx scripts/eval-find-files.ts",
 		"fix": "ultracite fix",
 		"knip": "knip",
 		"prepare": "lefthook install",
