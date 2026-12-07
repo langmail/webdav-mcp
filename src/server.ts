@@ -5,6 +5,7 @@ import type { AccessLevel } from "./access.js";
 import { allows, restrictToAccess, TOOL_ACCESS } from "./access.js";
 import { buildInstructions } from "./instructions.js";
 import { registerListFolder } from "./tools/list-folder.js";
+import { registerReadFile } from "./tools/read-file.js";
 import { registerSearchFiles } from "./tools/search-files.js";
 import type { Webdav } from "./webdav.js";
 
@@ -22,5 +23,6 @@ export function createServer(level: AccessLevel, webdav: Webdav): McpServer {
 	// Each tool has its level in TOOL_ACCESS.
 	registerListFolder(server, webdav);
 	registerSearchFiles(server, webdav);
+	registerReadFile(server, webdav);
 	return server;
 }

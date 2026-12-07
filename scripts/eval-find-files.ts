@@ -8,7 +8,6 @@
 //
 // SMOKE_SERVER picks the server to test (default `dist/index.js`), so the same
 // eval runs against a build of `main`. Needs `rclone` and `claude` on PATH.
-import { spawn } from "node:child_process";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -16,10 +15,9 @@ import {
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ask } from "./agent-eval.js";
+import { ask, freePort, mcpConfigFor, serve } from "./agent-eval.js";
 
 const server = process.env.SMOKE_SERVER ?? "dist/index.js";
 
@@ -84,76 +82,10 @@ function writeFixture(): string {
 	return root;
 }
 
-function freePort(): Promise<number> {
-	return new Promise((resolve, reject) => {
-		const probe = createServer();
-		probe.once("error", reject);
-		probe.listen(0, "127.0.0.1", () => {
-			const address = probe.address();
-			probe.close(() =>
-				typeof address === "object" && address
-					? resolve(address.port)
-					: reject(new Error("no port"))
-			);
-		});
-	});
-}
-
-async function serve(root: string, port: number) {
-	const rclone = spawn(
-		"rclone",
-		[
-			"serve",
-			"webdav",
-			root,
-			"--addr",
-			`127.0.0.1:${port}`,
-			"--user",
-			"eval",
-			"--pass",
-			"eval",
-		],
-		{ stdio: "ignore" }
-	);
-	const url = `http://127.0.0.1:${port}/`;
-	const deadline = Date.now() + 10_000;
-	const waitUntilUp = async (): Promise<void> => {
-		const up = await fetch(url, { method: "OPTIONS" }).then(
-			() => true,
-			() => false
-		);
-		if (up) {
-			return;
-		}
-		if (Date.now() > deadline) {
-			rclone.kill();
-			throw new Error("rclone serve webdav did not start");
-		}
-		await new Promise((r) => setTimeout(r, 200));
-		await waitUntilUp();
-	};
-	await waitUntilUp();
-	return { rclone, url };
-}
-
 async function main() {
 	const root = writeFixture();
 	const { rclone, url } = await serve(root, await freePort());
-	const mcpConfig = JSON.stringify({
-		mcpServers: {
-			webdav: {
-				args: [server],
-				command: "node",
-				env: {
-					PATH: process.env.PATH ?? "",
-					WEBDAV_PASSWORD: "eval",
-					WEBDAV_URL: url,
-					WEBDAV_USERNAME: "eval",
-				},
-				type: "stdio",
-			},
-		},
-	});
+	const mcpConfig = mcpConfigFor(server, url);
 	const calls: number[] = [];
 	let failed = false;
 	try {

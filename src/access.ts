@@ -36,6 +36,7 @@ const DEFAULT_ACCESS: AccessLevel = "everything";
  */
 export const TOOL_ACCESS: Readonly<Record<string, AccessLevel>> = {
 	list_folder: "read-only",
+	read_file: "read-only",
 	search_files: "read-only",
 };
 

@@ -1,0 +1,282 @@
+import { readFileSync } from "node:fs";
+import type { CallToolResult } from "@modelcontextprotocol/server";
+import { unzipSync, zipSync } from "fflate";
+import { describe, expect, it } from "vitest";
+import { entry, fakeWebdav } from "./fake-webdav.js";
+import { MAX_CHARS, MAX_IMAGE_BYTES, readFile } from "./read-file.js";
+
+const fixture = (name: string): Uint8Array =>
+	new Uint8Array(
+		readFileSync(new URL(`../../test-fixtures/${name}`, import.meta.url))
+	);
+
+const metaOf = (result: CallToolResult) =>
+	JSON.parse((result.content[0] as { text: string }).text);
+const contentOf = (result: CallToolResult): string | undefined =>
+	(result.content[1] as { text?: string } | undefined)?.text;
+
+const FIRST_PAGE = /^--- Page 1 ---\nINVOICE 2025-03/u;
+
+const lines = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join("\n");
+
+function setup(extra: Record<string, Uint8Array | string> = {}) {
+	const content: Record<string, Uint8Array | string> = {
+		"/Docs/Budget.xlsx": fixture("budget.xlsx"),
+		"/Docs/Lease.docx": fixture("lease.docx"),
+		"/Docs/Makefile": "all:\n\techo hi\n",
+		"/Docs/blob": new Uint8Array([0x00, 0x01, 0x02]),
+		"/Docs/invoice.pdf": fixture("invoice.pdf"),
+		"/Docs/notes.txt": `${lines}\n`,
+		"/Docs/photo.png": new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+		...extra,
+	};
+	const entries = [
+		entry("/Docs/"),
+		...Object.entries(content).map(([path, body]) => ({
+			...entry(path, "2025-03-31T10:00:00.000Z", body.length),
+			etag: '"propfind-etag"',
+		})),
+	];
+	return fakeWebdav(entries, { content });
+}
+
+describe("read_file", () => {
+	it("returns a text file with its kind, size, modified time and listed ETag", async () => {
+		const { webdav } = setup();
+		const result = await readFile(webdav, { path: "Docs/notes.txt" });
+		expect(result.isError).toBeFalsy();
+		expect(metaOf(result)).toEqual({
+			// PROPFIND's, not GET's, which a gzipping server changes.
+			etag: '"propfind-etag"',
+			kind: "text",
+			lines: { from: 1, to: 10, total: 10 },
+			modified: "2025-03-31T10:00:00.000Z",
+			name: "notes.txt",
+			path: "/Docs/notes.txt",
+			size: lines.length + 1,
+		});
+		expect(contentOf(result)).toBe(lines);
+	});
+
+	it("reads a line range", async () => {
+		const { webdav } = setup();
+		const result = await readFile(webdav, {
+			from: 3,
+			path: "/Docs/notes.txt",
+			to: 4,
+		});
+		expect(contentOf(result)).toBe("line 3\nline 4");
+		expect(metaOf(result).lines).toEqual({ from: 3, to: 4, total: 10 });
+		expect(metaOf(result).next_from).toBeUndefined();
+	});
+
+	it("caps the output and says how to read on", async () => {
+		const long = Array.from({ length: 2000 }, (_, i) =>
+			`${i + 1}`.padEnd(99, ".")
+		).join("\n");
+		const { webdav } = setup({ "/Docs/long.txt": long });
+		const first = await readFile(webdav, { path: "/Docs/long.txt" });
+		const text = contentOf(first) ?? "";
+		expect(text.length).toBeLessThanOrEqual(MAX_CHARS);
+		const meta = metaOf(first);
+		expect(meta.lines.to).toBe(500);
+		expect(meta.next_from).toBe(501);
+		expect(meta.note).toContain("from 501");
+		const second = await readFile(webdav, {
+			from: meta.next_from,
+			path: "/Docs/long.txt",
+		});
+		expect(contentOf(second)?.startsWith("501.")).toBe(true);
+	});
+
+	it("cuts a single line longer than the cap and says so", async () => {
+		const { webdav } = setup({ "/Docs/min.js": "x".repeat(MAX_CHARS + 10) });
+		const result = await readFile(webdav, { path: "/Docs/min.js" });
+		expect(contentOf(result)).toHaveLength(MAX_CHARS);
+		expect(metaOf(result).note).toContain("was cut");
+	});
+
+	it("says when from is past the end", async () => {
+		const { webdav } = setup();
+		const result = await readFile(webdav, {
+			from: 50,
+			path: "/Docs/notes.txt",
+		});
+		expect(result.isError).toBeFalsy();
+		expect(contentOf(result)).toBeUndefined();
+		expect(metaOf(result).note).toContain("past the last line, 10");
+	});
+
+	it("returns a PDF's text per page, and a page range", async () => {
+		const { webdav } = setup();
+		const all = await readFile(webdav, { path: "/Docs/invoice.pdf" });
+		expect(metaOf(all).pages).toEqual({ from: 1, to: 2, total: 2 });
+		expect(contentOf(all)).toMatch(FIRST_PAGE);
+		expect(contentOf(all)).toContain("--- Page 2 ---");
+		const second = await readFile(webdav, {
+			from: 2,
+			path: "/Docs/invoice.pdf",
+		});
+		expect(contentOf(second)).toContain("Total due: EUR 1,274.30");
+		expect(contentOf(second)).not.toContain("INVOICE");
+	});
+
+	it("returns a Word document as text", async () => {
+		const { webdav } = setup();
+		const result = await readFile(webdav, { path: "/Docs/Lease.docx" });
+		expect(metaOf(result).kind).toBe("document");
+		expect(contentOf(result)).toContain("The rent is EUR 950 per month.");
+	});
+
+	it("returns an Excel workbook as CSV per sheet, with the line each starts on", async () => {
+		const { webdav } = setup();
+		const all = await readFile(webdav, { path: "/Docs/Budget.xlsx" });
+		expect(metaOf(all).sheets).toEqual([
+			{ line: 1, name: "Expenses" },
+			{ line: 6, name: "Income" },
+		]);
+		expect(metaOf(all).lines).toEqual({ from: 1, to: 8, total: 8 });
+		expect(contentOf(all)).toContain('"Rent, flat",950');
+		const income = await readFile(webdav, {
+			from: 6,
+			path: "/Docs/Budget.xlsx",
+		});
+		expect(contentOf(income)).toBe(
+			"# Sheet: Income\nSource,Amount\nSalary,4200"
+		);
+	});
+
+	it("does not build a sheet that spans too many cells", async () => {
+		const zip = unzipSync(fixture("budget.xlsx"));
+		const sheet = Buffer.from(
+			zip["xl/worksheets/sheet1.xml"] as Uint8Array
+		).toString();
+		zip["xl/worksheets/sheet1.xml"] = new TextEncoder().encode(
+			sheet.replace(
+				"</sheetData>",
+				'<row r="1048576"><c r="XFD1048576"><v>1</v></c></row></sheetData>'
+			)
+		);
+		const { webdav } = setup({ "/Docs/Stray.xlsx": zipSync(zip) });
+		const result = await readFile(webdav, { path: "/Docs/Stray.xlsx" });
+		expect(result.isError).toBeFalsy();
+		expect(metaOf(result).note).toContain("too large to read here");
+		expect(metaOf(result).note).toContain("download_file");
+	});
+
+	it("decodes UTF-16 and Windows-1252 text", async () => {
+		const utf16 = Buffer.concat([
+			Buffer.from([0xff, 0xfe]),
+			Buffer.from("Größe\r\nZeile 2", "utf16le"),
+		]);
+		const cp1252 = Buffer.from([
+			0x4d, 0xfc, 0x6c, 0x6c, 0x65, 0x72, 0x3b, 0x80,
+		]);
+		const { webdav } = setup({ "/Docs/a.txt": utf16, "/Docs/b.csv": cp1252 });
+		expect(contentOf(await readFile(webdav, { path: "/Docs/a.txt" }))).toBe(
+			"Größe\nZeile 2"
+		);
+		expect(contentOf(await readFile(webdav, { path: "/Docs/b.csv" }))).toBe(
+			"Müller;€"
+		);
+	});
+
+	it("stops at the limit when the server lists no size", async () => {
+		const big = new Uint8Array(MAX_IMAGE_BYTES + 1);
+		const { webdav } = fakeWebdav([{ ...entry("/big.png"), size: undefined }], {
+			content: { "/big.png": big },
+		});
+		const result = await readFile(webdav, { path: "/big.png" });
+		expect(result.isError).toBeFalsy();
+		expect(result.content).toHaveLength(1);
+		expect(metaOf(result).note).toContain("download_file");
+	});
+
+	it("returns an image as image content", async () => {
+		const { webdav } = setup();
+		const result = await readFile(webdav, { path: "/Docs/photo.png" });
+		expect(metaOf(result).kind).toBe("image");
+		expect(result.content[1]).toEqual({
+			data: Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64"),
+			mimeType: "image/png",
+			type: "image",
+		});
+	});
+
+	it("does not download an image over the limit", async () => {
+		const { gets, webdav } = fakeWebdav([
+			entry("/big.jpg", undefined, MAX_IMAGE_BYTES + 1),
+		]);
+		const result = await readFile(webdav, { path: "/big.jpg" });
+		expect(result.isError).toBeFalsy();
+		expect(metaOf(result).note).toContain("download_file");
+		expect(gets).toEqual([]);
+	});
+
+	it("reads a file of unknown kind as text when it is text", async () => {
+		const { gets, webdav } = setup();
+		const result = await readFile(webdav, { path: "/Docs/Makefile" });
+		expect(contentOf(result)).toBe("all:\n\techo hi");
+		expect(gets[0]).toEqual({ path: "/Docs/Makefile", range: "bytes=0-4095" });
+	});
+
+	it("says a file has no text form, as a normal result", async () => {
+		const { gets, webdav } = setup();
+		const binary = await readFile(webdav, { path: "/Docs/blob" });
+		expect(binary.isError).toBeFalsy();
+		expect(metaOf(binary)).toMatchObject({ kind: "other", size: 3 });
+		expect(metaOf(binary).note).toContain("no text form");
+		expect(metaOf(binary).note).toContain("download_file");
+
+		const { webdav: other } = fakeWebdav([entry("/Slides.pptx")]);
+		const slides = await readFile(other, { path: "/Slides.pptx" });
+		expect(slides.isError).toBeFalsy();
+		expect(metaOf(slides).kind).toBe("presentation");
+		expect(metaOf(slides).note).toContain("no text form");
+		expect(gets.map((g) => g.path)).toEqual(["/Docs/blob"]);
+	});
+
+	it("reports a damaged file as an error", async () => {
+		const { webdav } = setup({ "/Docs/broken.pdf": "not a pdf" });
+		const result = await readFile(webdav, { path: "/Docs/broken.pdf" });
+		expect(result.isError).toBe(true);
+		expect((result.content[0] as { text: string }).text).toContain(
+			"could not be read as a pdf file"
+		);
+	});
+
+	it("sends a folder to list_folder", async () => {
+		const { webdav } = setup();
+		const result = await readFile(webdav, { path: "/Docs" });
+		expect(result.isError).toBe(true);
+		expect((result.content[0] as { text: string }).text).toContain(
+			"list_folder"
+		);
+	});
+
+	it("passes on the server's error for a missing file", async () => {
+		const { webdav } = setup();
+		const result = await readFile(webdav, { path: "/Docs/nope.txt" });
+		expect(result.isError).toBe(true);
+		expect((result.content[0] as { text: string }).text).toContain(
+			"does not exist"
+		);
+	});
+
+	it("refuses a path out of the root before asking the server", async () => {
+		const { listed, webdav } = setup();
+		const result = await readFile(webdav, { path: "../secret.txt" });
+		expect(result.isError).toBe(true);
+		expect(listed).toEqual([]);
+	});
+
+	it("refuses a to before from", async () => {
+		const { webdav } = setup();
+		const result = await readFile(webdav, {
+			from: 5,
+			path: "/Docs/notes.txt",
+			to: 2,
+		});
+		expect(result.isError).toBe(true);
+	});
+});

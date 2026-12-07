@@ -1,5 +1,6 @@
 // A Webdav for tool tests: a tree of entries in memory, listed the way a
-// server answers PROPFIND Depth 1, and an optional SEARCH.
+// server answers PROPFIND Depth 1, an optional SEARCH, and GET of the files
+// given content.
 
 import type { Entry, SearchQuery, Webdav } from "../webdav.js";
 import { WebdavError } from "../webdav.js";
@@ -23,12 +24,16 @@ const parentOf = (path: string): string =>
 export function fakeWebdav(
 	entries: Entry[],
 	options: {
+		/** Path → the bytes GET returns. */
+		content?: Record<string, Uint8Array | string>;
 		failing?: string[];
 		search?: (query: SearchQuery) => Promise<Entry[] | undefined>;
 	} = {}
 ) {
 	const all = [entry("/"), ...entries];
 	const listed: string[] = [];
+	/** Each GET's path and Range header. */
+	const gets: { path: string; range: string | null }[] = [];
 	const webdav: Webdav = {
 		propfind(path, depth) {
 			listed.push(path);
@@ -47,8 +52,20 @@ export function fakeWebdav(
 					: [];
 			return Promise.resolve([self, ...children]);
 		},
-		request: () => Promise.reject(new Error("not faked")),
+		request(method, path, init) {
+			const body = options.content?.[path];
+			if (method !== "GET" || body === undefined) {
+				return Promise.reject(new Error(`${method} ${path} not faked`));
+			}
+			gets.push({ path, range: new Headers(init?.headers).get("range") });
+			// Like a server that ignores Range: the whole file, every time.
+			return Promise.resolve(
+				new Response(typeof body === "string" ? body : Buffer.from(body), {
+					headers: { ETag: '"get-etag"' },
+				})
+			);
+		},
 		search: options.search ?? (() => Promise.resolve(undefined)),
 	};
-	return { listed, webdav };
+	return { gets, listed, webdav };
 }
