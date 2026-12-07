@@ -34,7 +34,10 @@ const DEFAULT_ACCESS: AccessLevel = "everything";
  * The level of every tool. Registering a tool that has none here fails, so
  * every test that builds the server fails until it gets one.
  */
-export const TOOL_ACCESS: Readonly<Record<string, AccessLevel>> = {};
+export const TOOL_ACCESS: Readonly<Record<string, AccessLevel>> = {
+	list_folder: "read-only",
+	search_files: "read-only",
+};
 
 const NAMES: Record<AccessLevel, string> = {
 	everything: "Everything",

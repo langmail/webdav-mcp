@@ -7,6 +7,7 @@ import {
 	normalizePath,
 	PathError,
 	resolvePath,
+	searchArbiterCandidates,
 } from "./paths.js";
 
 function config(root?: string): WebdavConfig {
@@ -179,5 +180,28 @@ describe("isUnderRoot", () => {
 				new URL("https://dav.example.com/dav/files/alex/Work/x")
 			)
 		).toBe(true);
+	});
+});
+
+describe("searchArbiterCandidates", () => {
+	it("is the root alone on most servers", () => {
+		expect(searchArbiterCandidates(config("Work")).map(String)).toEqual([
+			"https://dav.example.com/dav/files/alex/Work/",
+		]);
+	});
+
+	it("adds Nextcloud's DAV root for a Nextcloud files URL", () => {
+		const result = readConfig({
+			WEBDAV_PASSWORD: "secret",
+			WEBDAV_ROOT: "Work",
+			WEBDAV_URL: "https://cloud.example.com/nc/remote.php/dav/files/alex",
+			WEBDAV_USERNAME: "alex",
+		});
+		expect(
+			result.ok && searchArbiterCandidates(result.config).map(String)
+		).toEqual([
+			"https://cloud.example.com/nc/remote.php/dav/files/alex/Work/",
+			"https://cloud.example.com/nc/remote.php/dav/",
+		]);
 	});
 });

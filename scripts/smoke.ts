@@ -1,7 +1,8 @@
 #!/usr/bin/env tsx
 // Checks the built server and the WebDAV layer against a real WebDAV server:
 // the server starts over stdio with no settings and with the ones in the
-// environment, and the WebDAV layer lists a folder it just filled. Everything
+// environment, the WebDAV layer lists a folder it just filled, and the
+// list_folder and search_files tools find the file in it. Everything
 // it creates sits in one `webdav-mcp-smoke-<uuid>` folder, deleted at the end.
 
 import { randomUUID } from "node:crypto";
@@ -55,6 +56,49 @@ async function checkStart(label: string, env: Record<string, string>) {
 	}
 }
 
+function textOf(result: unknown): string {
+	const { content } = result as { content?: Array<{ text?: string }> };
+	return (content ?? []).map((c) => c.text ?? "").join("");
+}
+
+/** Calls list_folder and search_files over stdio; each must find `file`. */
+async function checkTools(
+	env: Record<string, string>,
+	folder: string,
+	file: string
+) {
+	const client = new Client({ name: "webdav-mcp-smoke", version: "0.0.0" });
+	await client.connect(
+		new StdioClientTransport({
+			args: ["dist/index.js"],
+			command: "node",
+			env: { PATH: process.env.PATH ?? "", ...env },
+			stderr: "inherit",
+		})
+	);
+	try {
+		const calls = [
+			{ arguments: { path: folder }, name: "list_folder" },
+			{
+				arguments: { folder, kind: "text", name: "notes ideas" },
+				name: "search_files",
+			},
+		];
+		const results = await Promise.all(
+			calls.map((call) => client.callTool(call))
+		);
+		for (const [i, result] of results.entries()) {
+			const text = textOf(result);
+			if (result.isError || !text.includes(JSON.stringify(file))) {
+				throw new Error(`${calls[i]?.name} did not find ${file}: ${text}`);
+			}
+			log(`${calls[i]?.name} found the file`);
+		}
+	} finally {
+		await client.close();
+	}
+}
+
 async function smokeWebdav() {
 	const settings = {
 		WEBDAV_PASSWORD: requireEnv("WEBDAV_PASSWORD"),
@@ -94,6 +138,7 @@ async function smokeWebdav() {
 			throw new Error(`Depth 0 returned ${JSON.stringify(self)}`);
 		}
 		log("listed the file with depth 0", { etag: self.etag });
+		await checkTools(settings, folder, file);
 	} finally {
 		await webdav.request("DELETE", folder, { folder: true });
 		log("deleted folder", folder);

@@ -118,6 +118,29 @@ export function isUnderRoot(config: WebdavConfig, url: URL): boolean {
 	return relativeSegments(config, url) !== undefined;
 }
 
+/** A Nextcloud or ownCloud files URL: its DAV root, then `files/<user>/`. */
+const NEXTCLOUD_FILES = /^(?<davRoot>.*\/remote\.php\/dav\/)files\/[^/]+\/$/u;
+
+/**
+ * Where the server may answer SEARCH (RFC 5323) for the root folder: the
+ * root itself, and on Nextcloud its DAV root (`/remote.php/dav/`), the only
+ * place Nextcloud answers SEARCH. That one sits above WEBDAV_URL, on the same
+ * server the account belongs to; only OPTIONS and SEARCH ever go there, and
+ * a search's scope is still the root folder or a folder in it.
+ */
+export function searchArbiterCandidates(config: WebdavConfig): URL[] {
+	const root = new URL(config.baseUrl.origin);
+	root.pathname = config.rootPath;
+	const nextcloud = NEXTCLOUD_FILES.exec(config.baseUrl.pathname)?.groups
+		?.davRoot;
+	if (!nextcloud) {
+		return [root];
+	}
+	const davRoot = new URL(config.baseUrl.origin);
+	davRoot.pathname = nextcloud;
+	return [root, davRoot];
+}
+
 /**
  * The agent's path for an href from a server response (absolute or a path),
  * decoded and without a trailing slash, or undefined when the href is on

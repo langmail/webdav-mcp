@@ -4,6 +4,8 @@ import { McpServer } from "@modelcontextprotocol/server";
 import type { AccessLevel } from "./access.js";
 import { allows, restrictToAccess, TOOL_ACCESS } from "./access.js";
 import { buildInstructions } from "./instructions.js";
+import { registerListFolder } from "./tools/list-folder.js";
+import { registerSearchFiles } from "./tools/search-files.js";
 import type { Webdav } from "./webdav.js";
 
 const SERVER_INFO = { name: "webdav-mcp", version: "0.0.0" };
@@ -12,11 +14,13 @@ const SERVER_INFO = { name: "webdav-mcp", version: "0.0.0" };
 const toolsAt = (level: AccessLevel): Set<string> =>
 	new Set(Object.keys(TOOL_ACCESS).filter((tool) => allows(level, tool)));
 
-export function createServer(level: AccessLevel, _webdav: Webdav): McpServer {
+export function createServer(level: AccessLevel, webdav: Webdav): McpServer {
 	const server = new McpServer(SERVER_INFO, {
 		instructions: buildInstructions(toolsAt(level)),
 	});
 	restrictToAccess(server, level);
-	// The tools register here, each with its level in TOOL_ACCESS.
+	// Each tool has its level in TOOL_ACCESS.
+	registerListFolder(server, webdav);
+	registerSearchFiles(server, webdav);
 	return server;
 }
