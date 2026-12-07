@@ -10,7 +10,7 @@ repository: langmail/webdav-mcp
 sources: [langmail/webdav-mcp]
 environment: env_011CUywMk4cTnnMdaiQdaM31
 model: claude-opus-5-5
-schedule: "CRON_TZ=Europe/Berlin 40 8 * * *"
+schedule: "CRON_TZ=Europe/Berlin 40 2-23/6 * * *"
 triggers:
   - schedule
   - "github: issues.labeled (label ready-for-agent, webhook trigger af52cfb3-d939-40af-aadf-b6f152d9dae5)"
