@@ -55,15 +55,15 @@ function statusMessage(status: number, method: string, path: string): string {
 		case 405:
 			return `The WebDAV server does not allow ${method} on ${path} (405): it may be a file where a folder is expected, or the other way round, or it may already exist.`;
 		case 409:
-			return `The folder that ${path} goes into does not exist (409). Create the folder first, or check the path.`;
+			return `The folder that ${path} goes into does not exist (409). Nothing was changed. Create the folder first with create_folder, or check the path with list_folder.`;
 		case 412:
 			return `${path} changed on the server since it was read (412). Nothing was changed. Read it again and retry.`;
 		case 413:
-			return `The WebDAV server refused ${path} as too large (413). Nothing was saved. Try a smaller file.`;
+			return `${path} is too large for the WebDAV server (413). Nothing was saved. The server's upload limit is set by its administrator; try a smaller file.`;
 		case 423:
 			return `${path} is locked on the WebDAV server (423), probably because someone has it open. Nothing was changed. Try again later.`;
 		case 507:
-			return `The WebDAV server has no space left for ${path} (507). Nothing was saved. The user needs to free up space or raise their quota.`;
+			return `The storage on the WebDAV server is full: there is no space left for ${path} (507). Nothing was saved. The user needs to free up space or raise their quota.`;
 		default:
 			return `The WebDAV server answered ${method} on ${path} with HTTP ${status}.`;
 	}
@@ -200,7 +200,15 @@ export interface Webdav {
 	request: (
 		method: string,
 		path: string,
-		init?: { body?: BodyInit; folder?: boolean; headers?: HeadersInit }
+		init?: {
+			/**
+			 * A function for a stream body: it is called again for each redirect
+			 * followed, since a stream can be sent only once.
+			 */
+			body?: BodyInit | (() => BodyInit);
+			folder?: boolean;
+			headers?: HeadersInit;
+		}
 	) => Promise<Response>;
 	/**
 	 * The files and folders `query` finds with SEARCH, or undefined when the
@@ -245,16 +253,22 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 		headers.set("Authorization", basicAuth(config));
 
 		const send = async (url: URL, redirectsLeft: number): Promise<Response> => {
+			const body =
+				typeof init.body === "function" ? init.body() : (init.body ?? null);
+			// Node's fetch needs duplex for a stream body; the DOM's RequestInit
+			// type does not know it yet.
+			const requestInit: RequestInit & { duplex: "half" } = {
+				body,
+				duplex: "half",
+				headers,
+				method,
+				// Followed by hand below, so the password only goes to WEBDAV_URL's
+				// origin, under the root.
+				redirect: "manual",
+			};
 			let response: Response;
 			try {
-				response = await fetchImpl(url, {
-					body: init.body ?? null,
-					headers,
-					method,
-					// Followed by hand below, so the password only goes to WEBDAV_URL's
-					// origin, under the root.
-					redirect: "manual",
-				});
+				response = await fetchImpl(url, requestInit);
 			} catch (error) {
 				throw new WebdavError(
 					`Could not reach the WebDAV server at ${config.baseUrl.origin}: ${(error as Error).message}. Nothing was read or changed. Check WEBDAV_URL and that the server is running.`,

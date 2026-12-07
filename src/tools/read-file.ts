@@ -13,7 +13,13 @@ import {
 } from "../extract.js";
 import { normalizePath } from "../paths.js";
 import type { Entry, Webdav } from "../webdav.js";
-import { errorResult, failure, READ_ONLY, toItem } from "./result.js";
+import {
+	errorResult,
+	failure,
+	itemWithEtag,
+	READ_ONLY,
+	toItem,
+} from "./result.js";
 
 /** The most characters of content one result holds. */
 export const MAX_CHARS = 50_000;
@@ -101,13 +107,10 @@ function imageType(entry: Entry): string | undefined {
 	return Object.values(IMAGE_TYPES).find((t) => t === contentType);
 }
 
-type Meta = ReturnType<typeof toItem> & { etag?: string };
+type Meta = ReturnType<typeof itemWithEtag>;
 
 /** From PROPFIND: a GET's ETag can differ, such as W/"…" when gzipped. */
-const metaOf = (entry: Entry): Meta => ({
-	...toItem(entry),
-	...(entry.etag && { etag: entry.etag }),
-});
+const metaOf = itemWithEtag;
 
 const resultOf = (
 	meta: object,

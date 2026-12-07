@@ -1,11 +1,16 @@
 #!/usr/bin/env tsx
 // Checks the built server and the WebDAV layer against a real WebDAV server:
 // the server starts over stdio with no settings and with the ones in the
-// environment, the WebDAV layer lists a folder it just filled, and the
-// list_folder and search_files tools find the file in it. Everything
-// it creates sits in one `webdav-mcp-smoke-<uuid>` folder, deleted at the end.
+// environment, the WebDAV layer lists a folder it just filled, the
+// list_folder and search_files tools find the file in it and read_file reads
+// it, and create_folder, save_file and download_file write without replacing
+// anything. Everything it creates sits in one `webdav-mcp-smoke-<uuid>`
+// folder, deleted at the end, and one local temporary folder.
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { createWebdav } from "../src/webdav.ts";
@@ -111,8 +116,107 @@ async function checkTools(
 			);
 		}
 		log("read_file read the file", { etag });
+		await checkWrites(client, folder, file);
 	} finally {
 		await client.close();
+	}
+}
+
+/** The tool's result, or an Error naming the call. */
+async function callOk(client: Client, name: string, args: object) {
+	const result = await client.callTool({ arguments: args, name });
+	const text = textOf(result);
+	if (result.isError) {
+		throw new Error(`${name} failed: ${text}`);
+	}
+	return text;
+}
+
+/** An error result from the tool that contains `hint`, or an Error. */
+async function refused(
+	client: Client,
+	name: string,
+	args: object,
+	hint: string
+) {
+	const result = await client.callTool({ arguments: args, name });
+	const text = textOf(result);
+	if (!(result.isError && text.includes(hint))) {
+		throw new Error(`${name} did not refuse with "${hint}": ${text}`);
+	}
+}
+
+/**
+ * create_folder, save_file (text and a local file) and download_file, each
+ * refusing to replace what is there.
+ */
+async function checkWrites(client: Client, folder: string, file: string) {
+	const nested = `${folder}/Projects/2027`;
+	const made = JSON.parse(
+		await callOk(client, "create_folder", { path: nested })
+	);
+	if (made.created.length !== 2) {
+		throw new Error(`create_folder made ${JSON.stringify(made)}`);
+	}
+	const again = JSON.parse(
+		await callOk(client, "create_folder", { path: nested })
+	);
+	if (again.created.length !== 0) {
+		throw new Error(`create_folder again made ${JSON.stringify(again)}`);
+	}
+	log("create_folder created the folders, then said they exist");
+
+	const notes = `${nested}/Notes.md`;
+	const saved = JSON.parse(
+		await callOk(client, "save_file", { path: notes, text: "# Notes\n" })
+	);
+	if (saved.size !== 8 || !saved.etag) {
+		throw new Error(`save_file returned ${JSON.stringify(saved)}`);
+	}
+	await refused(
+		client,
+		"save_file",
+		{ path: notes, text: "other" },
+		"replace_file"
+	);
+	await refused(
+		client,
+		"save_file",
+		{ path: `${folder}/Missing/a.md`, text: "x" },
+		"create_folder"
+	);
+	log("save_file saved text and refused to replace it", { etag: saved.etag });
+
+	const local = mkdtempSync(join(tmpdir(), "webdav-mcp-smoke-"));
+	try {
+		const upload = join(local, "upload.bin");
+		const bytes = randomBytes(256 * 1024);
+		writeFileSync(upload, bytes);
+		const uploaded = `${nested}/upload.bin`;
+		await callOk(client, "save_file", { localFile: upload, path: uploaded });
+		const download = JSON.parse(
+			await callOk(client, "download_file", {
+				localPath: local,
+				path: file,
+			})
+		);
+		if (readFileSync(download.localPath, "utf8") !== "webdav-mcp smoke\n") {
+			throw new Error(`download_file wrote ${JSON.stringify(download)}`);
+		}
+		const back = join(local, "back.bin");
+		await callOk(client, "download_file", { localPath: back, path: uploaded });
+		if (!readFileSync(back).equals(bytes)) {
+			throw new Error("The uploaded file came back different");
+		}
+		await refused(
+			client,
+			"download_file",
+			{ localPath: back, path: uploaded },
+			"already exists"
+		);
+		log("save_file uploaded a local file and download_file brought it back");
+	} finally {
+		rmSync(local, { force: true, recursive: true });
 	}
 }
 

@@ -2,7 +2,8 @@
 // with --access or MCP_ACCESS. Each level offers its own tools plus those of
 // the levels below.
 //
-//   read-only    reads files and folders.
+//   read-only    reads files and folders, and downloads files to this
+//                computer, never replacing a local file.
 //   no-delete    also saves new files and creates folders, but never
 //                overwrites or deletes anything.
 //   everything   also overwrites and deletes files.
@@ -35,8 +36,11 @@ const DEFAULT_ACCESS: AccessLevel = "everything";
  * every test that builds the server fails until it gets one.
  */
 export const TOOL_ACCESS: Readonly<Record<string, AccessLevel>> = {
+	create_folder: "no-delete",
+	download_file: "read-only",
 	list_folder: "read-only",
 	read_file: "read-only",
+	save_file: "no-delete",
 	search_files: "read-only",
 };
 
@@ -50,7 +54,8 @@ const ALLOWS: Record<AccessLevel, string> = {
 	everything: "",
 	"no-delete":
 		", which lets it read files, save new ones and create folders, but not overwrite or delete anything",
-	"read-only": ", which lets it read files but not change anything",
+	"read-only":
+		", which lets it read files and download them to this computer but not change anything on the WebDAV server",
 };
 
 const isAccessLevel = (raw: string): raw is AccessLevel =>

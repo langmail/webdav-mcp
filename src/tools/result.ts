@@ -4,8 +4,9 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { EntryKind } from "../kinds.js";
 import { kindOf } from "../kinds.js";
+import { LocalPathError } from "../local.js";
 import { PathError } from "../paths.js";
-import type { Entry } from "../webdav.js";
+import type { Entry, Webdav } from "../webdav.js";
 import { WebdavError } from "../webdav.js";
 
 /** For a tool that only reads. */
@@ -51,9 +52,16 @@ export const errorResult = (text: string): CallToolResult => ({
 	isError: true,
 });
 
-/** A WebdavError or PathError as an error result; anything else is rethrown. */
+/**
+ * A WebdavError, PathError or LocalPathError as an error result; anything
+ * else is rethrown.
+ */
 export function failure(error: unknown): CallToolResult {
-	if (error instanceof WebdavError || error instanceof PathError) {
+	if (
+		error instanceof WebdavError ||
+		error instanceof PathError ||
+		error instanceof LocalPathError
+	) {
 		return errorResult(error.message);
 	}
 	throw error;
@@ -63,3 +71,37 @@ export function failure(error: unknown): CallToolResult {
 export const byFolderThenName = (a: FileItem, b: FileItem): number =>
 	Number(b.kind === "folder") - Number(a.kind === "folder") ||
 	a.name.localeCompare(b.name, undefined, { numeric: true });
+
+/** For a tool that adds a file or folder but never changes or removes one. */
+export const ADDS = {
+	destructiveHint: false,
+	idempotentHint: false,
+	openWorldHint: false,
+	readOnlyHint: false,
+} as const;
+
+/** The entry at `path`, or undefined when the server says it does not exist. */
+export async function entryAt(
+	webdav: Webdav,
+	path: string
+): Promise<Entry | undefined> {
+	try {
+		const entries = await webdav.propfind(path, 0);
+		return entries.find((e) => e.path === path);
+	} catch (error) {
+		if (error instanceof WebdavError && error.status === 404) {
+			return;
+		}
+		throw error;
+	}
+}
+
+/** The folder `path` (an agent's normalized path) is in. */
+export const parentOf = (path: string): string =>
+	path.slice(0, path.lastIndexOf("/")) || "/";
+
+/** An entry with its ETag, which a later change to the file needs. */
+export const itemWithEtag = (entry: Entry): FileItem & { etag?: string } => ({
+	...toItem(entry),
+	...(entry.etag && { etag: entry.etag }),
+});

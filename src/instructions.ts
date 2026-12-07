@@ -24,6 +24,14 @@ const SECTIONS: readonly Section[] = [
 		text: "To answer from what a file says, use read_file: it returns text files, PDFs (per page), Word documents and Excel sheets (as CSV) as text, and images to look at, a part at a time, saying where to read on.",
 		tools: ["read_file"],
 	},
+	{
+		text: "To put a file from the WebDAV server on this computer, use download_file: it streams the file to a local folder or path and never replaces a local file.",
+		tools: ["download_file"],
+	},
+	{
+		text: "To save text you wrote or a file from this computer, use save_file straight away: it never replaces an existing file, and says so when the folder is missing. To make a folder, with any missing folders above it, use create_folder.",
+		tools: ["save_file", "create_folder"],
+	},
 ];
 
 const SAFETY =
