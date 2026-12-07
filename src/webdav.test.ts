@@ -1,0 +1,279 @@
+import { describe, expect, it } from "vitest";
+import { createWebdav, etagOf, WebdavError } from "./webdav.js";
+
+const env = {
+	WEBDAV_PASSWORD: "secret",
+	WEBDAV_URL: "https://dav.example.com/dav/",
+	WEBDAV_USERNAME: "alex",
+};
+
+interface Call {
+	headers: Headers;
+	method: string;
+	redirect: RequestRedirect | undefined;
+	url: string;
+}
+
+/** A fetch that records each call and answers with `responses` in turn. */
+function stubFetch(...responses: Response[]) {
+	const calls: Call[] = [];
+	const fetchImpl = ((input: URL | RequestInfo, init?: RequestInit) => {
+		calls.push({
+			headers: new Headers(init?.headers),
+			method: init?.method ?? "GET",
+			redirect: init?.redirect,
+			url: String(input),
+		});
+		const next = responses.shift();
+		if (!next) {
+			throw new Error("unexpected request");
+		}
+		return Promise.resolve(next);
+	}) as typeof fetch;
+	return { calls, fetchImpl };
+}
+
+const multistatus = `<?xml version="1.0" encoding="utf-8"?>
+<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+  <d:response>
+    <d:href>/dav/Reports/</d:href>
+    <d:propstat>
+      <d:prop>
+        <d:resourcetype><d:collection/></d:resourcetype>
+        <d:getlastmodified>Mon, 07 Dec 2026 09:00:00 GMT</d:getlastmodified>
+        <d:getetag>"folder-1"</d:getetag>
+      </d:prop>
+      <d:status>HTTP/1.1 200 OK</d:status>
+    </d:propstat>
+    <d:propstat>
+      <d:prop><d:getcontentlength/><d:getcontenttype/></d:prop>
+      <d:status>HTTP/1.1 404 Not Found</d:status>
+    </d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>https://dav.example.com/dav/Reports/Q%26A%202026.pdf</d:href>
+    <d:propstat>
+      <d:prop>
+        <d:resourcetype/>
+        <d:getcontentlength>12345</d:getcontentlength>
+        <d:getcontenttype>application/pdf</d:getcontenttype>
+        <d:getlastmodified>Sun, 06 Dec 2026 18:30:00 GMT</d:getlastmodified>
+        <d:getetag>"abc"</d:getetag>
+      </d:prop>
+      <d:status>HTTP/1.1 200 OK</d:status>
+    </d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/dav/Reports/Archive/</d:href>
+    <d:propstat>
+      <d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>
+      <d:status>HTTP/1.1 200 OK</d:status>
+    </d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>https://other.example/dav/Reports/elsewhere.txt</d:href>
+    <d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  </d:response>
+</d:multistatus>`;
+
+describe("propfind", () => {
+	it("lists a folder with Depth 1 and parses the entries", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			new Response(multistatus, { status: 207 })
+		);
+		const entries = await createWebdav(env, fetchImpl).propfind("/Reports", 1);
+		expect(calls[0]?.method).toBe("PROPFIND");
+		expect(calls[0]?.url).toBe("https://dav.example.com/dav/Reports");
+		expect(calls[0]?.headers.get("depth")).toBe("1");
+		expect(entries).toEqual([
+			{
+				contentType: undefined,
+				etag: '"folder-1"',
+				isFolder: true,
+				modified: "2026-12-07T09:00:00.000Z",
+				name: "Reports",
+				path: "/Reports",
+				size: undefined,
+			},
+			{
+				contentType: "application/pdf",
+				etag: '"abc"',
+				isFolder: false,
+				modified: "2026-12-06T18:30:00.000Z",
+				name: "Q&A 2026.pdf",
+				path: "/Reports/Q&A 2026.pdf",
+				size: 12_345,
+			},
+			{
+				contentType: undefined,
+				etag: undefined,
+				isFolder: true,
+				modified: undefined,
+				name: "Archive",
+				path: "/Reports/Archive",
+				size: undefined,
+			},
+		]);
+	});
+
+	it("sends Depth 0 for a single item", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			new Response(multistatus, { status: 207 })
+		);
+		await createWebdav(env, fetchImpl).propfind("/Reports", 0);
+		expect(calls[0]?.headers.get("depth")).toBe("0");
+	});
+
+	it("leaves out entries outside the root", async () => {
+		const { fetchImpl } = stubFetch(new Response(multistatus, { status: 207 }));
+		const entries = await createWebdav(
+			{ ...env, WEBDAV_ROOT: "Reports" },
+			fetchImpl
+		).propfind("/", 1);
+		expect(entries.map((e) => e.path)).toEqual([
+			"/",
+			"/Q&A 2026.pdf",
+			"/Archive",
+		]);
+	});
+});
+
+describe("request", () => {
+	it("sends Basic auth and does not let fetch follow redirects", async () => {
+		const { calls, fetchImpl } = stubFetch(new Response("hi"));
+		await createWebdav(env, fetchImpl).request("GET", "/a.txt");
+		expect(calls[0]?.headers.get("authorization")).toBe(
+			`Basic ${Buffer.from("alex:secret").toString("base64")}`
+		);
+		expect(calls[0]?.redirect).toBe("manual");
+	});
+
+	it("follows a redirect under the root", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			new Response(null, {
+				headers: { location: "/dav/Reports/" },
+				status: 301,
+			}),
+			new Response(multistatus, { status: 207 })
+		);
+		await createWebdav(env, fetchImpl).propfind("/Reports", 1);
+		expect(calls.map((c) => c.url)).toEqual([
+			"https://dav.example.com/dav/Reports",
+			"https://dav.example.com/dav/Reports/",
+		]);
+		expect(calls[1]?.headers.get("depth")).toBe("1");
+	});
+
+	it("does not follow a redirect to another host", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			Response.redirect("https://evil.example/dav/a.txt", 302)
+		);
+		await expect(
+			createWebdav(env, fetchImpl).request("GET", "/a.txt")
+		).rejects.toThrow("the password was not sent there");
+		expect(calls).toHaveLength(1);
+	});
+
+	it("does not follow a redirect out of the root", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			new Response(null, { headers: { location: "/other/" }, status: 302 })
+		);
+		await expect(
+			createWebdav(env, fetchImpl).request("GET", "/a.txt")
+		).rejects.toThrow(WebdavError);
+		expect(calls).toHaveLength(1);
+	});
+
+	it("stops after five redirects", async () => {
+		const loop = () =>
+			new Response(null, { headers: { location: "/dav/a.txt" }, status: 302 });
+		const { calls, fetchImpl } = stubFetch(
+			loop(),
+			loop(),
+			loop(),
+			loop(),
+			loop(),
+			loop()
+		);
+		await expect(
+			createWebdav(env, fetchImpl).request("GET", "/a.txt")
+		).rejects.toThrow("more than 5 times");
+		expect(calls).toHaveLength(6);
+	});
+
+	it.each([
+		[401, "WEBDAV_USERNAME and WEBDAV_PASSWORD"],
+		[403, "sharing permissions"],
+		[404, "List its folder"],
+		[409, "Create the folder first"],
+		[412, "Read it again"],
+		[413, "too large"],
+		[423, "locked"],
+		[507, "no space left"],
+		[500, "HTTP 500"],
+	])("turns %i into a message that says what to do", async (status, hint) => {
+		const { fetchImpl } = stubFetch(new Response(null, { status }));
+		const error = await createWebdav(env, fetchImpl)
+			.request("GET", "/a.txt")
+			.catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(WebdavError);
+		expect((error as WebdavError).status).toBe(status);
+		expect((error as WebdavError).message).toContain(hint);
+		expect((error as WebdavError).message).not.toContain("secret");
+	});
+
+	it("says the server cannot be reached", async () => {
+		const fetchImpl = (() =>
+			Promise.reject(new TypeError("fetch failed"))) as typeof fetch;
+		await expect(
+			createWebdav(env, fetchImpl).request("GET", "/a.txt")
+		).rejects.toThrow("Could not reach the WebDAV server");
+	});
+
+	it.each([[{}], [{ Depth: "infinity" }]])(
+		"refuses PROPFIND without Depth 0 or 1 (%o)",
+		async (headers) => {
+			const { calls, fetchImpl } = stubFetch();
+			await expect(
+				createWebdav(env, fetchImpl).request("PROPFIND", "/", { headers })
+			).rejects.toThrow("Depth header of 0 or 1");
+			expect(calls).toHaveLength(0);
+		}
+	);
+
+	it("decodes character references in properties", async () => {
+		const xml = multistatus.replace('"abc"', "&#34;abc&#34;");
+		const { fetchImpl } = stubFetch(new Response(xml, { status: 207 }));
+		const entries = await createWebdav(env, fetchImpl).propfind("/Reports", 1);
+		expect(entries[1]?.etag).toBe('"abc"');
+	});
+
+	it("refuses a path that leaves the root before sending anything", async () => {
+		const { calls, fetchImpl } = stubFetch();
+		await expect(
+			createWebdav(env, fetchImpl).request("GET", "/../x")
+		).rejects.toThrow("leads out of the WebDAV folder");
+		expect(calls).toHaveLength(0);
+	});
+
+	it("fails every call with the setup error while settings are missing", async () => {
+		const { calls, fetchImpl } = stubFetch();
+		const webdav = createWebdav({}, fetchImpl);
+		await expect(webdav.propfind("/", 1)).rejects.toThrow(
+			"WEBDAV_URL, WEBDAV_USERNAME and WEBDAV_PASSWORD are not set"
+		);
+		await expect(webdav.request("GET", "/a.txt")).rejects.toThrow(
+			"webdav-mcp is not set up"
+		);
+		expect(calls).toHaveLength(0);
+	});
+});
+
+describe("etagOf", () => {
+	it("reads the ETag header", () => {
+		expect(etagOf(new Response(null, { headers: { etag: '"v2"' } }))).toBe(
+			'"v2"'
+		);
+		expect(etagOf(new Response(null))).toBeUndefined();
+	});
+});

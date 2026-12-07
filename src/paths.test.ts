@@ -1,0 +1,183 @@
+import { describe, expect, it } from "vitest";
+import type { WebdavConfig } from "./config.js";
+import { readConfig } from "./config.js";
+import {
+	hrefToPath,
+	isUnderRoot,
+	normalizePath,
+	PathError,
+	resolvePath,
+} from "./paths.js";
+
+function config(root?: string): WebdavConfig {
+	const result = readConfig({
+		WEBDAV_PASSWORD: "secret",
+		WEBDAV_ROOT: root,
+		WEBDAV_URL: "https://dav.example.com/dav/files/alex/",
+		WEBDAV_USERNAME: "alex",
+	});
+	if (!result.ok) {
+		throw new Error(result.error);
+	}
+	return result.config;
+}
+
+describe("resolvePath", () => {
+	it("puts a path under the root", () => {
+		expect(resolvePath(config(), "/Reports/2026.pdf").href).toBe(
+			"https://dav.example.com/dav/files/alex/Reports/2026.pdf"
+		);
+		expect(resolvePath(config("Work"), "Reports/2026.pdf").href).toBe(
+			"https://dav.example.com/dav/files/alex/Work/Reports/2026.pdf"
+		);
+	});
+
+	it("addresses the root with / or an empty path", () => {
+		expect(resolvePath(config(), "/").href).toBe(
+			"https://dav.example.com/dav/files/alex/"
+		);
+		expect(resolvePath(config(), "").href).toBe(
+			"https://dav.example.com/dav/files/alex/"
+		);
+	});
+
+	it("adds a trailing slash for a folder", () => {
+		expect(resolvePath(config(), "/Reports", { folder: true }).href).toBe(
+			"https://dav.example.com/dav/files/alex/Reports/"
+		);
+	});
+
+	it("resolves . and .. that stay inside the root", () => {
+		expect(resolvePath(config(), "/a/./b/../c.txt").href).toBe(
+			"https://dav.example.com/dav/files/alex/a/c.txt"
+		);
+	});
+
+	it("encodes each name literally", () => {
+		expect(resolvePath(config(), "/Q&A #1?/100% sure\\x.txt").pathname).toBe(
+			"/dav/files/alex/Q%26A%20%231%3F/100%25%20sure%5Cx.txt"
+		);
+		expect(resolvePath(config(), "/%2e%2e/%2F").pathname).toBe(
+			"/dav/files/alex/%252e%252e/%252F"
+		);
+	});
+
+	it("refuses .. that leaves the root", () => {
+		expect(() => resolvePath(config(), "/..")).toThrow(PathError);
+		expect(() => resolvePath(config(), "a/../../b")).toThrow(
+			"leads out of the WebDAV folder"
+		);
+		expect(() => resolvePath(config("Work"), "/../Private")).toThrow(PathError);
+	});
+
+	it("refuses absolute URLs", () => {
+		expect(() => resolvePath(config(), "https://evil.example/x")).toThrow(
+			"is a URL, not a path"
+		);
+		expect(() => resolvePath(config(), "file:///etc/passwd")).toThrow(
+			PathError
+		);
+		expect(() => resolvePath(config(), "javascript:alert(1)")).toThrow(
+			PathError
+		);
+	});
+
+	it("refuses other hosts written protocol-relative", () => {
+		expect(() => resolvePath(config(), "//evil.example/x")).toThrow(
+			"is a URL, not a path"
+		);
+	});
+
+	it("never leaves the configured origin", () => {
+		for (const path of ["/@evil.example", "/:443", "\\\\evil.example\\x"]) {
+			expect(resolvePath(config(), path).origin).toBe(
+				"https://dav.example.com"
+			);
+		}
+	});
+});
+
+describe("normalizePath", () => {
+	it("returns a leading-slash path without trailing slash", () => {
+		expect(normalizePath("a//b/./c/")).toBe("/a/b/c");
+		expect(normalizePath("")).toBe("/");
+	});
+});
+
+describe("hrefToPath", () => {
+	it("decodes a server-relative href", () => {
+		expect(hrefToPath(config(), "/dav/files/alex/My%20Files/a%2Bb.txt")).toBe(
+			"/My Files/a+b.txt"
+		);
+	});
+
+	it("drops the trailing slash of a folder", () => {
+		expect(hrefToPath(config(), "/dav/files/alex/Reports/")).toBe("/Reports");
+		expect(hrefToPath(config(), "/dav/files/alex/")).toBe("/");
+		expect(hrefToPath(config(), "/dav/files/alex")).toBe("/");
+	});
+
+	it("accepts an absolute href on the same origin", () => {
+		expect(
+			hrefToPath(config(), "https://dav.example.com/dav/files/alex/x.txt")
+		).toBe("/x.txt");
+	});
+
+	it("matches names however the server encodes them", () => {
+		expect(hrefToPath(config("My Files"), "/dav/files/alex/My Files/x")).toBe(
+			"/x"
+		);
+	});
+
+	it("leaves out hrefs outside the root or on another origin", () => {
+		expect(hrefToPath(config("Work"), "/dav/files/alex/")).toBeUndefined();
+		expect(
+			hrefToPath(config("Work"), "/dav/files/alex/Workshop/")
+		).toBeUndefined();
+		expect(
+			hrefToPath(config(), "https://evil.example/dav/files/alex/x")
+		).toBeUndefined();
+		expect(hrefToPath(config(), "/dav/files/alex/%E0%A4%A")).toBeUndefined();
+	});
+
+	it("leaves out hrefs whose names hold an encoded slash", () => {
+		for (const name of ["a%2F..%2Freport.txt", "a%2Fb"]) {
+			expect(
+				hrefToPath(config(), `/dav/files/alex/docs/${name}`)
+			).toBeUndefined();
+		}
+	});
+
+	it("round-trips resolvePath", () => {
+		const path = "/Q&A #1?/100% sure.txt";
+		expect(hrefToPath(config(), resolvePath(config(), path).pathname)).toBe(
+			path
+		);
+	});
+});
+
+describe("isUnderRoot", () => {
+	it("refuses encoded slashes and dots that could climb out", () => {
+		expect(
+			isUnderRoot(
+				config("Work"),
+				new URL("https://dav.example.com/dav/files/alex/Work/..%2F..%2Fadmin")
+			)
+		).toBe(false);
+	});
+
+	it("compares whole segments", () => {
+		expect(
+			isUnderRoot(
+				config("Work"),
+				new URL("https://dav.example.com/dav/files/alex/Work2/x")
+			)
+		).toBe(false);
+		expect(
+			isUnderRoot(
+				config("Work"),
+				new URL("https://dav.example.com/dav/files/alex/Work/x")
+			)
+		).toBe(true);
+	});
+});

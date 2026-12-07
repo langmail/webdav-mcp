@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { readConfig, startLine } from "./config.js";
+
+const env = {
+	WEBDAV_PASSWORD: "secret",
+	WEBDAV_URL: "https://dav.example.com/remote.php/dav/files/alex",
+	WEBDAV_USERNAME: "alex",
+};
+
+describe("readConfig", () => {
+	it("reads the settings and adds a trailing slash to the URL", () => {
+		const result = readConfig(env);
+		expect(result.ok).toBe(true);
+		if (!result.ok) {
+			return;
+		}
+		expect(result.config.baseUrl.href).toBe(
+			"https://dav.example.com/remote.php/dav/files/alex/"
+		);
+		expect(result.config.rootPath).toBe("/remote.php/dav/files/alex/");
+		expect(result.config.username).toBe("alex");
+		expect(result.config.password).toBe("secret");
+	});
+
+	it("puts WEBDAV_ROOT under the URL's path, encoded", () => {
+		const result = readConfig({ ...env, WEBDAV_ROOT: "/My Files/2026/" });
+		expect(result.ok && result.config.rootPath).toBe(
+			"/remote.php/dav/files/alex/My%20Files/2026/"
+		);
+	});
+
+	it("names every missing setting", () => {
+		const result = readConfig({ WEBDAV_URL: " " });
+		expect(result.ok).toBe(false);
+		if (result.ok) {
+			return;
+		}
+		expect(result.error).toContain(
+			"WEBDAV_URL, WEBDAV_USERNAME and WEBDAV_PASSWORD are not set"
+		);
+		expect(result.error).toContain("Nothing was read or changed");
+	});
+
+	it("names a single missing setting", () => {
+		const result = readConfig({ ...env, WEBDAV_PASSWORD: "" });
+		expect(!result.ok && result.error).toContain("WEBDAV_PASSWORD is not set");
+	});
+
+	it("refuses a URL that is not http or https", () => {
+		const result = readConfig({ ...env, WEBDAV_URL: "ftp://dav.example.com" });
+		expect(!result.ok && result.error).toContain("not an http or https URL");
+	});
+
+	it("refuses a URL that is not a URL", () => {
+		const result = readConfig({ ...env, WEBDAV_URL: "dav.example.com" });
+		expect(!result.ok && result.error).toContain("WEBDAV_URL is not a URL");
+	});
+
+	it("refuses credentials in the URL without repeating them", () => {
+		const result = readConfig({
+			...env,
+			WEBDAV_URL: "https://alex:hunter2@dav.example.com/",
+		});
+		expect(!result.ok && result.error).toContain(
+			"contains a username or password"
+		);
+		expect(!result.ok && result.error).not.toContain("hunter2");
+	});
+
+	it("refuses .. in WEBDAV_ROOT", () => {
+		const result = readConfig({ ...env, WEBDAV_ROOT: "/a/../../b" });
+		expect(!result.ok && result.error).toContain("WEBDAV_ROOT contains ..");
+	});
+});
+
+describe("startLine", () => {
+	it("says the level", () => {
+		expect(startLine("read-only", readConfig(env))).toBe(
+			"webdav-mcp started with access level read-only"
+		);
+	});
+
+	it("says what is missing", () => {
+		expect(startLine("everything", readConfig({}))).toContain(
+			"are not set, so every tool call fails"
+		);
+	});
+});

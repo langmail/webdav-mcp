@@ -1,0 +1,138 @@
+// The one place that turns a path an agent gives into a request URL, and an
+// href the server returns back into such a path. Every request goes to
+// WEBDAV_URL's origin, under the root folder (WEBDAV_ROOT), because the
+// password goes with it.
+//
+// An agent's path is relative to the root: "/" is the root itself and
+// "/Reports/2026.pdf" a file in its Reports folder. A leading slash is
+// optional. Each segment is a literal name: it is percent-encoded, so "%2F",
+// "?", "#" and "\" in a name never change where the request goes.
+
+import type { WebdavConfig } from "./config.js";
+
+const SCHEME = /^[a-z][a-z0-9+.-]*:/iu;
+
+/** A path an agent gave that cannot be turned into a URL under the root. */
+export class PathError extends Error {
+	override name = "PathError";
+}
+
+/** The path's segments after `.` and `..` are resolved, or a PathError. */
+function segmentsOf(path: string): string[] {
+	if (SCHEME.test(path) || path.startsWith("//")) {
+		throw new PathError(
+			`${path} is a URL, not a path. Pass a path inside the WebDAV folder, such as /Documents/notes.txt.`
+		);
+	}
+	const segments: string[] = [];
+	for (const segment of path.split("/")) {
+		if (segment === "" || segment === ".") {
+			continue;
+		}
+		if (segment === "..") {
+			if (segments.length === 0) {
+				throw new PathError(
+					`${path} leads out of the WebDAV folder this server is limited to. Pass a path inside it, such as /Documents/notes.txt.`
+				);
+			}
+			segments.pop();
+			continue;
+		}
+		segments.push(segment);
+	}
+	return segments;
+}
+
+/** "/a/b" for an agent's path: normalized, with a leading slash. */
+export function normalizePath(path: string): string {
+	return `/${segmentsOf(path).join("/")}`;
+}
+
+/**
+ * The request URL for an agent's path. `folder` adds a trailing slash, which
+ * some servers need for a collection.
+ */
+export function resolvePath(
+	config: WebdavConfig,
+	path: string,
+	{ folder = false }: { folder?: boolean } = {}
+): URL {
+	const segments = segmentsOf(path).map((s) => encodeURIComponent(s));
+	const tail =
+		segments.length === 0 ? "" : `${segments.join("/")}${folder ? "/" : ""}`;
+	const url = new URL(config.baseUrl.origin);
+	url.pathname = `${config.rootPath}${tail}`;
+	if (!isUnderRoot(config, url)) {
+		// Unreachable by construction; kept so a future change that breaks the
+		// encoding fails closed instead of sending the password elsewhere.
+		throw new PathError(`${path} is outside the WebDAV folder.`);
+	}
+	return url;
+}
+
+/**
+ * Decoded path segments, or null when one is not valid percent-encoding, or
+ * decodes to "/", "." or "..": passed back as a path, such a name would
+ * address another file than the one the server meant.
+ */
+function decodedSegments(pathname: string): string[] | null {
+	let segments: string[];
+	try {
+		segments = pathname
+			.split("/")
+			.filter((s) => s !== "")
+			.map((s) => decodeURIComponent(s));
+	} catch {
+		return null;
+	}
+	return segments.some((s) => s.includes("/") || s === "." || s === "..")
+		? null
+		: segments;
+}
+
+/**
+ * The root-relative segments of `url`, or undefined when it is on another
+ * origin or outside the root. Segments are compared decoded, since servers
+ * percent-encode names differently.
+ */
+function relativeSegments(
+	config: WebdavConfig,
+	url: URL
+): string[] | undefined {
+	if (url.origin !== config.baseUrl.origin) {
+		return;
+	}
+	const root = decodedSegments(config.rootPath);
+	const own = decodedSegments(url.pathname);
+	if (!(root && own) || own.length < root.length) {
+		return;
+	}
+	if (root.some((segment, i) => own[i] !== segment)) {
+		return;
+	}
+	return own.slice(root.length);
+}
+
+/** Whether `url` is the root folder or inside it, on WEBDAV_URL's origin. */
+export function isUnderRoot(config: WebdavConfig, url: URL): boolean {
+	return relativeSegments(config, url) !== undefined;
+}
+
+/**
+ * The agent's path for an href from a server response (absolute or a path),
+ * decoded and without a trailing slash, or undefined when the href is on
+ * another origin or outside the root, such as the root's parent.
+ */
+export function hrefToPath(
+	config: WebdavConfig,
+	href: string
+): string | undefined {
+	let url: URL;
+	try {
+		url = new URL(href, config.baseUrl);
+	} catch {
+		return;
+	}
+	const segments = relativeSegments(config, url);
+	return segments && `/${segments.join("/")}`;
+}

@@ -1,0 +1,126 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run Biome CI
+        run: npm run check:ci
+      - name: Explain how to fix
+        if: failure()
+        run: |
+          msg="Run 'npm run check:fix' to fix most of these, then 'npm run check' for the rest. If the pre-commit hook didn't catch them, it isn't installed: run 'npm install' (it installs the hooks) and don't commit with --no-verify."
+          echo "::error::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+
+  gitleaks:
+    # The pre-commit hook skips the scan when gitleaks isn't installed
+    # locally, so pull requests are scanned here.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball" gitleaks
+      - name: Scan the pull request's commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: ./gitleaks git --redact --no-banner --log-opts="${BASE_SHA}..${HEAD_SHA}"
+
+  knip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run Knip
+        run: npm run knip
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Build
+        run: npm run build
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          cache: "npm"
+      - run: npm ci
+      - run: npm test
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          cache: "npm"
+      - run: npm ci
+
+      - name: Install rclone
+        run: sudo apt-get update && sudo apt-get install -y rclone
+
+      - name: Start rclone serve webdav
+        run: |
+          mkdir -p "$RUNNER_TEMP/webdav"
+          rclone serve webdav "$RUNNER_TEMP/webdav" \
+            --addr 127.0.0.1:8080 --user test --pass test &
+          for _ in $(seq 1 30); do
+            curl -fsS -u test:test -X PROPFIND -H "Depth: 0" http://127.0.0.1:8080/ >/dev/null && exit 0
+            sleep 0.5
+          done
+          echo "rclone serve webdav failed to start" >&2
+          exit 1
+
+      - name: Run smoke
+        run: |
+          cat > .env <<EOF
+          WEBDAV_URL=http://127.0.0.1:8080/
+          WEBDAV_USERNAME=test
+          WEBDAV_PASSWORD=test
+          EOF
+          npm run smoke
