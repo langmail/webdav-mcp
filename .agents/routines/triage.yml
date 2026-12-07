@@ -1,0 +1,22 @@
+# This routine's parameters as set in claude.ai. claude.ai is
+# authoritative; update this file when you change the routine there.
+# See .agents/skills/scheduled-agent-design/SKILL.md.
+id: trig_019bcrRukLULNXK14X6PSkvE
+name: "langmail/webdav-mcp: Issue triage"
+prompt: Read WORKFLOW.md, then .agents/skills/triage/SKILL.md, and follow them.
+repository: langmail/webdav-mcp
+# A public repository: its own repository is the only source, and the
+# routine has no connectors and an environment without production secrets.
+sources: [langmail/webdav-mcp]
+environment: env_011CUywMk4cTnnMdaiQdaM31
+model: claude-opus-5-5
+schedule: "CRON_TZ=Europe/Berlin 40 7 * * *"
+triggers:
+  - schedule
+  # RemoteTrigger get does not return GitHub event triggers.
+  - "github: issues.opened (webhook trigger 71409d7a-3dd9-4705-af98-28f452e5c978)"
+tools: [Bash, Read, Write, Edit, Glob, Grep, WebFetch, WebSearch, Agent, Skill]
+connectors: []
+# Off in a public repository: anyone can comment on the routine's PRs.
+autofix_on_pr_create: false
+notifications: {push: true, email: false, slack: false}
