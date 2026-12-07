@@ -1,0 +1,258 @@
+// The WebDAV layer every tool uses: requests to WEBDAV_URL's server with the
+// user's credentials, PROPFIND listings, ETags, and HTTP errors turned into
+// messages that tell the agent what to do next.
+//
+// A small fetch-based layer rather than the `webdav` package: that package
+// returns no ETag after PUT and offers only Depth 1 and infinity.
+
+import { XMLParser } from "fast-xml-parser";
+import type { ConfigResult, WebdavConfig } from "./config.js";
+import { readConfig } from "./config.js";
+import { hrefToPath, isUnderRoot, resolvePath } from "./paths.js";
+
+/** At most this many same-origin redirects are followed per request. */
+const MAX_REDIRECTS = 5;
+
+/** One file or folder from a PROPFIND response. */
+interface Entry {
+	contentType?: string | undefined;
+	etag?: string | undefined;
+	isFolder: boolean;
+	/** ISO 8601, from getlastmodified. */
+	modified?: string | undefined;
+	/** The last path segment; "" for the root. */
+	name: string;
+	/** Root-relative, without a trailing slash: "/" is the root. */
+	path: string;
+	/** Bytes, from getcontentlength; folders usually have none. */
+	size?: number | undefined;
+}
+
+/** A failed request, with a message written for the agent. */
+export class WebdavError extends Error {
+	override name = "WebdavError";
+	readonly status: number | undefined;
+	constructor(message: string, status?: number, options?: ErrorOptions) {
+		super(message, options);
+		this.status = status;
+	}
+}
+
+/** What the agent can do next after `status` on `path`. */
+function statusMessage(status: number, method: string, path: string): string {
+	switch (status) {
+		case 401:
+			return "The WebDAV server refused the username or password (401). Nothing was read or changed. The user needs to check WEBDAV_USERNAME and WEBDAV_PASSWORD; servers with two-factor login, such as Nextcloud, need an app password.";
+		case 403:
+			return `The WebDAV server does not allow ${method} on ${path} for this user (403). Nothing was changed. Try another folder, or ask the user to check the sharing permissions.`;
+		case 404:
+			return `${path} does not exist on the WebDAV server (404). List its folder to see what is there.`;
+		case 405:
+			return `The WebDAV server does not allow ${method} on ${path} (405): it may be a file where a folder is expected, or the other way round, or it may already exist.`;
+		case 409:
+			return `The folder that ${path} goes into does not exist (409). Create the folder first, or check the path.`;
+		case 412:
+			return `${path} changed on the server since it was read (412). Nothing was changed. Read it again and retry.`;
+		case 413:
+			return `The WebDAV server refused ${path} as too large (413). Nothing was saved. Try a smaller file.`;
+		case 423:
+			return `${path} is locked on the WebDAV server (423), probably because someone has it open. Nothing was changed. Try again later.`;
+		case 507:
+			return `The WebDAV server has no space left for ${path} (507). Nothing was saved. The user needs to free up space or raise their quota.`;
+		default:
+			return `The WebDAV server answered ${method} on ${path} with HTTP ${status}.`;
+	}
+}
+
+/** The response's ETag, or undefined when the server sent none. */
+export function etagOf(response: Response): string | undefined {
+	return response.headers.get("etag") ?? undefined;
+}
+
+const parser = new XMLParser({
+	ignoreAttributes: true,
+	isArray: (name) => name === "response" || name === "propstat",
+	parseTagValue: false,
+	removeNSPrefix: true,
+});
+
+type Xml = Record<string, unknown>;
+
+/** A propstat status line such as "HTTP/1.1 200 OK". */
+const OK_STATUS = / 2\d\d(?: |$)/u;
+
+const text = (value: unknown): string | undefined => {
+	if (typeof value === "string") {
+		return value.trim() || undefined;
+	}
+	if (typeof value === "number") {
+		return String(value);
+	}
+};
+
+/** The props of the response's propstat with a 2xx status, merged. */
+function okProps(response: Xml): Xml {
+	const props: Xml = {};
+	for (const propstat of (response.propstat as Xml[] | undefined) ?? []) {
+		const status = text(propstat.status) ?? "";
+		if (OK_STATUS.test(status) && typeof propstat.prop === "object") {
+			Object.assign(props, propstat.prop);
+		}
+	}
+	return props;
+}
+
+function toEntry(path: string, props: Xml): Entry {
+	const size = Number(text(props.getcontentlength));
+	const modified = text(props.getlastmodified);
+	const modifiedDate = modified ? new Date(modified) : undefined;
+	const { resourcetype } = props;
+	return {
+		contentType: text(props.getcontenttype),
+		etag: text(props.getetag),
+		isFolder:
+			typeof resourcetype === "object" &&
+			resourcetype !== null &&
+			"collection" in resourcetype,
+		modified:
+			modifiedDate && !Number.isNaN(modifiedDate.getTime())
+				? modifiedDate.toISOString()
+				: undefined,
+		name: path.split("/").at(-1) ?? "",
+		path,
+		size:
+			Number.isFinite(size) && text(props.getcontentlength) ? size : undefined,
+	};
+}
+
+/**
+ * The entries of a multistatus body. Hrefs on another origin or outside the
+ * root are left out, as are duplicates.
+ */
+function parseMultistatus(config: WebdavConfig, xml: string): Entry[] {
+	const doc = parser.parse(xml) as Xml;
+	const multistatus = doc.multistatus as Xml | undefined;
+	const responses = (multistatus?.response as Xml[] | undefined) ?? [];
+	const seen = new Set<string>();
+	const entries: Entry[] = [];
+	for (const response of responses) {
+		const href = text(response.href);
+		const path = href && hrefToPath(config, href);
+		if (!path || seen.has(path)) {
+			continue;
+		}
+		seen.add(path);
+		entries.push(toEntry(path, okProps(response)));
+	}
+	return entries;
+}
+
+const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><d:getetag/></d:prop></d:propfind>`;
+
+export interface Webdav {
+	/**
+	 * The entries at `path`: the item itself with depth 0, the folder and what
+	 * is directly in it with depth 1. Never deeper.
+	 */
+	propfind: (path: string, depth: 0 | 1) => Promise<Entry[]>;
+	/**
+	 * Sends `method` to `path` under the root with the user's credentials and
+	 * returns the 2xx response, or throws a WebdavError that says what to do.
+	 */
+	request: (
+		method: string,
+		path: string,
+		init?: { body?: BodyInit; folder?: boolean; headers?: HeadersInit }
+	) => Promise<Response>;
+}
+
+/** The layer for `env`'s settings, or one whose every call throws the setup error. */
+export function createWebdav(
+	env: Record<string, string | undefined>,
+	fetchImpl: typeof fetch = fetch
+): Webdav {
+	return webdavFor(readConfig(env), fetchImpl);
+}
+
+function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
+	const configOrThrow = (): WebdavConfig => {
+		if (!result.ok) {
+			throw new WebdavError(result.error);
+		}
+		return result.config;
+	};
+
+	const request: Webdav["request"] = async (method, path, init = {}) => {
+		const config = configOrThrow();
+		const headers = new Headers(init.headers);
+		headers.set(
+			"Authorization",
+			`Basic ${Buffer.from(`${config.username}:${config.password}`).toString("base64")}`
+		);
+
+		const send = async (url: URL, redirectsLeft: number): Promise<Response> => {
+			let response: Response;
+			try {
+				response = await fetchImpl(url, {
+					body: init.body ?? null,
+					headers,
+					method,
+					// Followed by hand below, so the password only goes to WEBDAV_URL's
+					// origin, under the root.
+					redirect: "manual",
+				});
+			} catch (error) {
+				throw new WebdavError(
+					`Could not reach the WebDAV server at ${config.baseUrl.origin}: ${(error as Error).message}. Nothing was read or changed. Check WEBDAV_URL and that the server is running.`,
+					undefined,
+					{ cause: error }
+				);
+			}
+			if (response.ok) {
+				return response;
+			}
+			const location = response.headers.get("location");
+			if (!(response.status >= 300 && response.status < 400 && location)) {
+				throw new WebdavError(
+					statusMessage(response.status, method, path),
+					response.status
+				);
+			}
+			const next = new URL(location, url);
+			if (!isUnderRoot(config, next)) {
+				throw new WebdavError(
+					`The WebDAV server redirected ${path} to ${next.origin}${next.pathname}, outside WEBDAV_URL's folder. The request was not followed, so the password was not sent there. Nothing was changed. The user may need to set WEBDAV_URL to that address.`,
+					response.status
+				);
+			}
+			if (redirectsLeft === 0) {
+				throw new WebdavError(
+					`The WebDAV server redirected ${path} more than ${MAX_REDIRECTS} times. Nothing was changed.`,
+					response.status
+				);
+			}
+			return send(next, redirectsLeft - 1);
+		};
+
+		return await send(
+			resolvePath(config, path, { folder: init.folder ?? false }),
+			MAX_REDIRECTS
+		);
+	};
+
+	return {
+		async propfind(path, depth) {
+			const config = configOrThrow();
+			const response = await request("PROPFIND", path, {
+				body: PROPFIND_BODY,
+				headers: {
+					"Content-Type": "application/xml; charset=utf-8",
+					Depth: String(depth),
+				},
+			});
+			return parseMultistatus(config, await response.text());
+		},
+		request,
+	};
+}

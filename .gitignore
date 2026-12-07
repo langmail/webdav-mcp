@@ -11,3 +11,7 @@ dist
 
 # test coverage
 coverage
+.claude/worktrees
+
+# local WebDAV server (npm run dev:webdav)
+.webdav

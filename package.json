@@ -1,0 +1,80 @@
+{
+	"name": "webdav-mcp",
+	"version": "0.0.0",
+	"description": "WebDAV MCP server: your AI agent finds, reads, saves and organizes the files on any WebDAV server.",
+	"keywords": [
+		"mcp",
+		"mcp-server",
+		"model-context-protocol",
+		"webdav",
+		"files",
+		"file-storage",
+		"nextcloud",
+		"owncloud",
+		"synology",
+		"stalwart",
+		"apache",
+		"rclone",
+		"claude",
+		"cursor",
+		"vscode"
+	],
+	"homepage": "https://langmail.me/?ref=webdav-mcp",
+	"bugs": {
+		"url": "https://github.com/langmail/webdav-mcp/issues"
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/langmail/webdav-mcp.git"
+	},
+	"license": "MIT OR Apache-2.0",
+	"author": "Dominik Grusemann",
+	"type": "module",
+	"main": "dist/index.js",
+	"bin": {
+		"webdav-mcp": "dist/index.js"
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "tsc && shx chmod +x dist/*.js",
+		"check": "biome check .",
+		"check:ci": "biome ci .",
+		"check:fix": "biome check --write .",
+		"dev": "tsx --watch --env-file=.env src/index.ts",
+		"dev:webdav": "shx mkdir -p .webdav && rclone serve webdav .webdav --addr 127.0.0.1:8080 --user dev --pass dev",
+		"fix": "ultracite fix",
+		"knip": "knip",
+		"prepare": "lefthook install",
+		"smoke": "npm run build && tsx --env-file=.env scripts/smoke.ts",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"validate": "npm run check && npm test && npm run knip && npm run build",
+		"watch": "tsc --watch"
+	},
+	"dependencies": {
+		"@modelcontextprotocol/server": "2.4.0",
+		"fast-xml-parser": "5.12.1",
+		"zod": "4.6.7"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.10",
+		"@commitlint/cli": "21.3.0",
+		"@commitlint/config-conventional": "21.3.0",
+		"@modelcontextprotocol/client": "2.4.0",
+		"@types/node": "26.6.11",
+		"knip": "6.53.0",
+		"lefthook": "2.3.1",
+		"shx": "0.4.0",
+		"tsx": "4.23.15",
+		"typescript": "7.0.2",
+		"ultracite": "8.3.2",
+		"vitest": "5.1.2"
+	},
+	"engines": {
+		"node": ">=20",
+		"npm": ">=9.0.0"
+	},
+	"mcpName": "io.github.langmail/webdav-mcp"
+}
