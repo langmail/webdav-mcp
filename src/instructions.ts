@@ -32,6 +32,10 @@ const SECTIONS: readonly Section[] = [
 		text: "To save text you wrote or a file from this computer, use save_file straight away: it never replaces an existing file, and says so when the folder is missing. To make a folder, with any missing folders above it, use create_folder.",
 		tools: ["save_file", "create_folder"],
 	},
+	{
+		text: "To put files in another folder, use move_files; to copy them, copy_files; to change one name, rename_file. Pass every file to move or copy in one call. None of them replaces what is there: move_files and copy_files report a clash as a conflict and leave it as it was, and rename_file refuses. The folder to move or copy into must exist; make it with create_folder.",
+		tools: ["move_files", "copy_files", "rename_file", "create_folder"],
+	},
 ];
 
 const SAFETY =

@@ -105,3 +105,14 @@ export const itemWithEtag = (entry: Entry): FileItem & { etag?: string } => ({
 	...toItem(entry),
 	...(entry.etag && { etag: entry.etag }),
 });
+
+/**
+ * For a tool that moves, copies or renames without ever replacing what is
+ * there, so a repeat call changes nothing more.
+ */
+export const MOVES = {
+	destructiveHint: false,
+	idempotentHint: true,
+	openWorldHint: false,
+	readOnlyHint: false,
+} as const;

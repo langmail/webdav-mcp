@@ -55,6 +55,9 @@ function statusMessage(status: number, method: string, path: string): string {
 		case 405:
 			return `The WebDAV server does not allow ${method} on ${path} (405): it may be a file where a folder is expected, or the other way round, or it may already exist.`;
 		case 409:
+			if (method === "MOVE" || method === "COPY") {
+				return `The WebDAV server would not ${method === "MOVE" ? "move" : "copy"} ${path} (409): the folder it goes into may be missing. Nothing was changed. Check the folder with list_folder.`;
+			}
 			return `The folder that ${path} goes into does not exist (409). Nothing was changed. Create the folder first with create_folder, or check the path with list_folder.`;
 		case 412:
 			return `${path} changed on the server since it was read (412). Nothing was changed. Read it again and retry.`;
@@ -206,6 +209,11 @@ export interface Webdav {
 			 * followed, since a stream can be sent only once.
 			 */
 			body?: BodyInit | (() => BodyInit);
+			/**
+			 * An agent's path, sent as the absolute `Destination` header that
+			 * MOVE and COPY need.
+			 */
+			destination?: string;
 			folder?: boolean;
 			headers?: HeadersInit;
 		}
@@ -251,6 +259,13 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 			);
 		}
 		headers.set("Authorization", basicAuth(config));
+		if (init.destination !== undefined) {
+			headers.set(
+				"Destination",
+				resolvePath(config, init.destination, { folder: init.folder ?? false })
+					.href
+			);
+		}
 
 		const send = async (url: URL, redirectsLeft: number): Promise<Response> => {
 			const body =

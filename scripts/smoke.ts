@@ -3,8 +3,8 @@
 // the server starts over stdio with no settings and with the ones in the
 // environment, the WebDAV layer lists a folder it just filled, the
 // list_folder and search_files tools find the file in it and read_file reads
-// it, and create_folder, save_file and download_file write without replacing
-// anything. Everything it creates sits in one `webdav-mcp-smoke-<uuid>`
+// it, and create_folder, save_file, download_file, move_files, copy_files
+// and rename_file write without replacing anything. Everything it creates sits in one `webdav-mcp-smoke-<uuid>`
 // folder, deleted at the end, and one local temporary folder.
 
 import { randomBytes, randomUUID } from "node:crypto";
@@ -218,6 +218,114 @@ async function checkWrites(client: Client, folder: string, file: string) {
 	} finally {
 		rmSync(local, { force: true, recursive: true });
 	}
+	await checkOrganize(client, folder);
+}
+
+/** The statuses in a move_files or copy_files result. */
+const statuses = (text: string): string[] =>
+	JSON.parse(text).results.map((r: { status: string }) => r.status);
+
+function expectStatuses(tool: string, text: string, expected: string[]) {
+	if (statuses(text).join() !== expected.join()) {
+		throw new Error(`${tool} returned ${text}`);
+	}
+}
+
+/**
+ * move_files, copy_files and rename_file, each refusing to replace what is
+ * there and safe to call again.
+ */
+async function checkOrganize(client: Client, folder: string) {
+	const inbox = `${folder}/Inbox`;
+	const tax = `${folder}/Tax 2025`;
+	await callOk(client, "create_folder", { path: inbox });
+	await callOk(client, "create_folder", { path: tax });
+	await Promise.all(
+		[`${inbox}/a.txt`, `${inbox}/b.txt`, `${tax}/b.txt`].map((path) =>
+			callOk(client, "save_file", { path, text: path })
+		)
+	);
+	const move = { folder: tax, paths: [`${inbox}/a.txt`, `${inbox}/b.txt`] };
+	expectStatuses("move_files", await callOk(client, "move_files", move), [
+		"moved",
+		"conflict",
+	]);
+	expectStatuses("move_files again", await callOk(client, "move_files", move), [
+		"already_there",
+		"conflict",
+	]);
+	await refused(
+		client,
+		"move_files",
+		{ folder: `${folder}/Missing`, paths: [`${inbox}/b.txt`] },
+		"create_folder"
+	);
+	log(
+		"move_files moved a file, kept the one in the way, and is safe to repeat"
+	);
+
+	const copy = {
+		files: [{ name: "a copy.txt", path: `${tax}/a.txt` }],
+		folder: inbox,
+	};
+	expectStatuses("copy_files", await callOk(client, "copy_files", copy), [
+		"copied",
+	]);
+	expectStatuses("copy_files again", await callOk(client, "copy_files", copy), [
+		"conflict",
+	]);
+	log("copy_files copied a file under a new name, then reported the copy");
+
+	const renamed = JSON.parse(
+		await callOk(client, "rename_file", {
+			name: "a final.txt",
+			path: `${inbox}/a copy.txt`,
+		})
+	);
+	if (renamed.path !== `${inbox}/a final.txt`) {
+		throw new Error(`rename_file returned ${JSON.stringify(renamed)}`);
+	}
+	await refused(
+		client,
+		"rename_file",
+		{ name: "b.txt", path: `${inbox}/a final.txt` },
+		"already exists"
+	);
+	const listed = await callOk(client, "list_folder", { folder: inbox });
+	for (const name of ["a final.txt", "b.txt"]) {
+		if (!listed.includes(JSON.stringify(name))) {
+			throw new Error(`${inbox} lacks ${name}: ${listed}`);
+		}
+	}
+	const read = await client.callTool({
+		arguments: { path: `${tax}/b.txt` },
+		name: "read_file",
+	});
+	if (!textOf(read).includes(`${tax}/b.txt`)) {
+		throw new Error(`${tax}/b.txt was replaced: ${textOf(read)}`);
+	}
+	log("rename_file renamed a file and refused a name that exists");
+
+	// A folder, with a file in it, copied and then moved.
+	expectStatuses(
+		"copy_files of a folder",
+		await callOk(client, "copy_files", {
+			files: [{ name: "Inbox copy", path: inbox }],
+			folder,
+		}),
+		["copied"]
+	);
+	expectStatuses(
+		"move_files of a folder",
+		await callOk(client, "move_files", { folder: tax, paths: [inbox] }),
+		["moved"]
+	);
+	await Promise.all(
+		[`${folder}/Inbox copy/b.txt`, `${tax}/Inbox/b.txt`].map((path) =>
+			callOk(client, "read_file", { path })
+		)
+	);
+	log("copy_files and move_files took a folder with what is in it");
 }
 
 async function smokeWebdav() {

@@ -1,6 +1,7 @@
 // A Webdav for tool tests: a tree of entries in memory, listed the way a
 // server answers PROPFIND Depth 1, an optional SEARCH, GET of the files
-// given content, and PUT and MKCOL, which add to the tree.
+// given content, PUT and MKCOL, which add to the tree, and MOVE and COPY,
+// which refuse to replace anything when sent Overwrite: F.
 
 import type { Entry, SearchQuery, Webdav } from "../webdav.js";
 import { WebdavError } from "../webdav.js";
@@ -27,6 +28,8 @@ export function fakeWebdav(
 		/** Path → the bytes GET returns. */
 		content?: Record<string, Uint8Array | string>;
 		failing?: string[];
+		/** Path → the status MOVE or COPY of it answers, such as 207 or 423. */
+		transferStatus?: Record<string, number>;
 		search?: (query: SearchQuery) => Promise<Entry[] | undefined>;
 	} = {}
 ) {
@@ -34,8 +37,13 @@ export function fakeWebdav(
 	const listed: string[] = [];
 	/** Each GET's path and Range header. */
 	const gets: { path: string; range: string | null }[] = [];
-	/** Each PUT and MKCOL, with its headers. */
-	const writes: { headers: Headers; method: string; path: string }[] = [];
+	/** Each PUT, MKCOL, MOVE and COPY, with its headers and destination. */
+	const writes: {
+		destination?: string;
+		headers: Headers;
+		method: string;
+		path: string;
+	}[] = [];
 	const content: Record<string, Uint8Array | string> = {
 		...options.content,
 	};
@@ -69,6 +77,59 @@ export function fakeWebdav(
 		all.push({ ...entry(path, undefined, bytes.length), etag: '"saved"' });
 		return new Response(null, { status: 201 });
 	};
+	/** Moves (or copies) `path` and everything under it to `to`. */
+	const relocate = (move: boolean, path: string, to: string): void => {
+		const under = all.filter(
+			(e) => e.path === path || e.path.startsWith(`${path}/`)
+		);
+		for (const e of under) {
+			const newPath = `${to}${e.path.slice(path.length)}`;
+			const body = content[e.path];
+			if (body !== undefined) {
+				content[newPath] = body;
+			}
+			const copy = {
+				...e,
+				name: newPath.split("/").at(-1) ?? "",
+				path: newPath,
+			};
+			if (move) {
+				delete content[e.path];
+				Object.assign(e, copy);
+			} else {
+				all.push(copy);
+			}
+		}
+	};
+	/** MOVE or COPY `path` to `init.destination`, as a server answers. */
+	const transfer = (
+		method: string,
+		path: string,
+		init: Parameters<Webdav["request"]>[2]
+	): Promise<Response> => {
+		const headers = new Headers(init?.headers);
+		const to = init?.destination ?? "";
+		writes.push({ destination: to, headers, method, path });
+		const status = options.transferStatus?.[path];
+		if (status && status >= 400) {
+			return fail(status, `${method} ${path} refused`);
+		}
+		if (status) {
+			return Promise.resolve(new Response(null, { status }));
+		}
+		if (!all.some((e) => e.path === path)) {
+			return fail(404, `${path} missing`);
+		}
+		if (all.some((e) => e.path === to) && headers.get("overwrite") === "F") {
+			return fail(412, `${to} exists`);
+		}
+		if (!all.find((e) => e.path === parentOf(to))?.isFolder) {
+			// As rclone answers a destination whose folder is missing.
+			return fail(403, `parent of ${to} missing`);
+		}
+		relocate(method === "MOVE", path, to);
+		return Promise.resolve(new Response(null, { status: 201 }));
+	};
 	const webdav: Webdav = {
 		propfind(path, depth) {
 			listed.push(path);
@@ -90,6 +151,9 @@ export function fakeWebdav(
 		request(method, path, init) {
 			if (method === "PUT" || method === "MKCOL") {
 				return write(method, path, init);
+			}
+			if (method === "MOVE" || method === "COPY") {
+				return transfer(method, path, init);
 			}
 			const body = content[path];
 			if (method !== "GET" || body === undefined) {
