@@ -204,7 +204,7 @@ describe("request", () => {
 	it.each([
 		[401, "WEBDAV_USERNAME and WEBDAV_PASSWORD"],
 		[403, "sharing permissions"],
-		[404, "List its folder"],
+		[404, "with list_folder"],
 		[409, "Create the folder first"],
 		[412, "Read it again"],
 		[413, "too large"],
@@ -275,5 +275,83 @@ describe("etagOf", () => {
 			'"v2"'
 		);
 		expect(etagOf(new Response(null))).toBeUndefined();
+	});
+});
+
+describe("search", () => {
+	const nextcloud = {
+		WEBDAV_PASSWORD: "secret",
+		WEBDAV_URL: "https://cloud.example.com/remote.php/dav/files/alex/",
+		WEBDAV_USERNAME: "alex",
+	};
+	const query = {
+		folder: "/Reports",
+		limit: 11,
+		orderby: "<d:order/>",
+		where: "<d:is-collection/>",
+	};
+	const found = `<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:">
+  <d:response>
+    <d:href>/remote.php/dav/files/alex/Reports/a.pdf</d:href>
+    <d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/remote.php/dav/files/someone-else/b.pdf</d:href>
+    <d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  </d:response>
+</d:multistatus>`;
+	const dasl = () =>
+		new Response(null, { headers: { DASL: "<DAV:basicsearch>" } });
+
+	it("finds Nextcloud's arbiter once and searches the folder under the root", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			new Response(null),
+			dasl(),
+			new Response(found, { status: 207 }),
+			new Response(found, { status: 207 })
+		);
+		const bodies: string[] = [];
+		const recording = ((input: URL | RequestInfo, init?: RequestInit) => {
+			bodies.push(String(init?.body ?? ""));
+			return fetchImpl(input, init);
+		}) as typeof fetch;
+		const webdav = createWebdav(nextcloud, recording);
+		const entries = await webdav.search(query);
+		await webdav.search(query);
+		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+			"OPTIONS https://cloud.example.com/remote.php/dav/files/alex/",
+			"OPTIONS https://cloud.example.com/remote.php/dav/",
+			"SEARCH https://cloud.example.com/remote.php/dav/",
+			"SEARCH https://cloud.example.com/remote.php/dav/",
+		]);
+		expect(calls[2]?.redirect).toBe("manual");
+		expect(calls[2]?.headers.get("authorization")).toContain("Basic ");
+		expect(bodies[2]).toContain(
+			"<d:href>https://cloud.example.com/remote.php/dav/files/alex/Reports/</d:href>"
+		);
+		expect(bodies[2]).toContain("<d:nresults>11</d:nresults>");
+		expect(bodies[2]).toContain("<d:where><d:is-collection/></d:where>");
+		expect(entries?.map((e) => e.path)).toEqual(["/Reports/a.pdf"]);
+	});
+
+	it("answers undefined on a server without SEARCH", async () => {
+		const { calls, fetchImpl } = stubFetch(new Response(null));
+		const webdav = createWebdav(env, fetchImpl);
+		expect(await webdav.search(query)).toBeUndefined();
+		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+			"OPTIONS https://dav.example.com/dav/",
+		]);
+	});
+
+	it("does not follow a redirect from the arbiter", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			dasl(),
+			Response.redirect("https://evil.example/search", 307)
+		);
+		await expect(createWebdav(env, fetchImpl).search(query)).rejects.toThrow(
+			"HTTP 307"
+		);
+		expect(calls).toHaveLength(2);
 	});
 });

@@ -8,13 +8,18 @@
 import { XMLParser } from "fast-xml-parser";
 import type { ConfigResult, WebdavConfig } from "./config.js";
 import { readConfig } from "./config.js";
-import { hrefToPath, isUnderRoot, resolvePath } from "./paths.js";
+import {
+	hrefToPath,
+	isUnderRoot,
+	resolvePath,
+	searchArbiterCandidates,
+} from "./paths.js";
 
 /** At most this many same-origin redirects are followed per request. */
 const MAX_REDIRECTS = 5;
 
-/** One file or folder from a PROPFIND response. */
-interface Entry {
+/** One file or folder from a PROPFIND or SEARCH response. */
+export interface Entry {
 	contentType?: string | undefined;
 	etag?: string | undefined;
 	isFolder: boolean;
@@ -46,7 +51,7 @@ function statusMessage(status: number, method: string, path: string): string {
 		case 403:
 			return `The WebDAV server does not allow ${method} on ${path} for this user (403). Nothing was changed. Try another folder, or ask the user to check the sharing permissions.`;
 		case 404:
-			return `${path} does not exist on the WebDAV server (404). List its folder to see what is there.`;
+			return `${path} does not exist on the WebDAV server (404). List the folder above it with list_folder to see what is there.`;
 		case 405:
 			return `The WebDAV server does not allow ${method} on ${path} (405): it may be a file where a folder is expected, or the other way round, or it may already exist.`;
 		case 409:
@@ -148,8 +153,39 @@ function parseMultistatus(config: WebdavConfig, xml: string): Entry[] {
 	return entries;
 }
 
+const PROPS =
+	"<d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><d:getetag/></d:prop>";
+
 const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
-<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><d:getetag/></d:prop></d:propfind>`;
+<d:propfind xmlns:d="DAV:">${PROPS}</d:propfind>`;
+
+/** The OPTIONS header that names the query grammars a server searches with. */
+const BASICSEARCH = /<DAV:basicsearch>/iu;
+
+/**
+ * What to search for with SEARCH: `where` and `orderby` are the inner XML of
+ * those basicsearch elements, in the `d` (DAV:) namespace.
+ */
+export interface SearchQuery {
+	/** The folder searched, an agent's path under the root. */
+	folder: string;
+	/** At most this many results. */
+	limit: number;
+	orderby: string;
+	where: string;
+}
+
+const searchBody = (scope: string, query: SearchQuery): string =>
+	`<?xml version="1.0" encoding="utf-8"?>
+<d:searchrequest xmlns:d="DAV:"><d:basicsearch><d:select>${PROPS}</d:select><d:from><d:scope><d:href>${escapeXml(scope)}</d:href><d:depth>infinity</d:depth></d:scope></d:from><d:where>${query.where}</d:where><d:orderby>${query.orderby}</d:orderby><d:limit><d:nresults>${query.limit}</d:nresults></d:limit></d:basicsearch></d:searchrequest>`;
+
+/** `value` as XML text content. */
+export const escapeXml = (value: string): string =>
+	value
+		.replaceAll("&", "&amp;")
+		.replaceAll("<", "&lt;")
+		.replaceAll(">", "&gt;")
+		.replaceAll('"', "&quot;");
 
 export interface Webdav {
 	/**
@@ -166,6 +202,12 @@ export interface Webdav {
 		path: string,
 		init?: { body?: BodyInit; folder?: boolean; headers?: HeadersInit }
 	) => Promise<Response>;
+	/**
+	 * The files and folders `query` finds with SEARCH, or undefined when the
+	 * server offers no SEARCH (asked once, with OPTIONS). Throws a WebdavError
+	 * when the server offers SEARCH but the search fails.
+	 */
+	search: (query: SearchQuery) => Promise<Entry[] | undefined>;
 }
 
 /** The layer for `env`'s settings, or one whose every call throws the setup error. */
@@ -175,6 +217,9 @@ export function createWebdav(
 ): Webdav {
 	return webdavFor(readConfig(env), fetchImpl);
 }
+
+const basicAuth = (config: WebdavConfig): string =>
+	`Basic ${Buffer.from(`${config.username}:${config.password}`).toString("base64")}`;
 
 function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 	const configOrThrow = (): WebdavConfig => {
@@ -197,10 +242,7 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 				"PROPFIND needs a Depth header of 0 or 1. Use propfind()."
 			);
 		}
-		headers.set(
-			"Authorization",
-			`Basic ${Buffer.from(`${config.username}:${config.password}`).toString("base64")}`
-		);
+		headers.set("Authorization", basicAuth(config));
 
 		const send = async (url: URL, redirectsLeft: number): Promise<Response> => {
 			let response: Response;
@@ -252,7 +294,78 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 		);
 	};
 
+	/**
+	 * One request to a search arbiter, which may sit above the root
+	 * (searchArbiterCandidates), so a redirect is never followed.
+	 */
+	const toArbiter = async (
+		url: URL,
+		method: "OPTIONS" | "SEARCH",
+		body?: string
+	): Promise<Response> => {
+		const config = configOrThrow();
+		const headers = new Headers({ Authorization: basicAuth(config) });
+		if (body) {
+			headers.set("Content-Type", "application/xml; charset=utf-8");
+		}
+		let response: Response;
+		try {
+			response = await fetchImpl(url, {
+				body: body ?? null,
+				headers,
+				method,
+				redirect: "manual",
+			});
+		} catch (error) {
+			throw new WebdavError(
+				`Could not reach the WebDAV server at ${config.baseUrl.origin}: ${(error as Error).message}. Nothing was read or changed. Check WEBDAV_URL and that the server is running.`,
+				undefined,
+				{ cause: error }
+			);
+		}
+		if (!response.ok) {
+			throw new WebdavError(
+				`The WebDAV server answered ${method} with HTTP ${response.status}.`,
+				response.status
+			);
+		}
+		return response;
+	};
+
+	// Asked once per process; a server does not start or stop offering SEARCH
+	// while it runs.
+	let arbiter: Promise<URL | undefined> | undefined;
+	const findArbiter = async (): Promise<URL | undefined> => {
+		const candidates = searchArbiterCandidates(configOrThrow());
+		const offers = await Promise.all(
+			candidates.map((url) =>
+				toArbiter(url, "OPTIONS").then(
+					(response) => BASICSEARCH.test(response.headers.get("dasl") ?? ""),
+					() => false
+				)
+			)
+		);
+		return candidates[offers.indexOf(true)];
+	};
+
 	return {
+		async search(query) {
+			const config = configOrThrow();
+			arbiter ??= findArbiter();
+			const url = await arbiter;
+			if (!url) {
+				return;
+			}
+			const scope = resolvePath(config, query.folder, { folder: true });
+			const response = await toArbiter(
+				url,
+				"SEARCH",
+				// Nextcloud takes an absolute URL, or a path under its arbiter, but
+				// not a path from the origin.
+				searchBody(scope.href, query)
+			);
+			return parseMultistatus(config, await response.text());
+		},
 		async propfind(path, depth) {
 			const config = configOrThrow();
 			const response = await request("PROPFIND", path, {
