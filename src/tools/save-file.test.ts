@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/server";
@@ -120,6 +120,32 @@ describe("save_file", () => {
 		const result = await saveFile(webdav, { localFile, path: "/Notes/x" });
 		expect(result.isError).toBe(true);
 		expect(textOf(result)).toContain(hint);
+		expect(writes).toEqual([]);
+	});
+
+	it("puts a local file given a folder under its own name", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "webdav-mcp-save-"));
+		const local = join(dir, "scan.pdf");
+		writeFileSync(local, "%PDF");
+		const { content, webdav } = setup();
+		const result = await saveFile(webdav, { localFile: local, path: "Notes" });
+		expect(JSON.parse(textOf(result))).toMatchObject({
+			path: "/Notes/scan.pdf",
+		});
+		expect(content["/Notes/scan.pdf"]).toBeDefined();
+	});
+
+	it("refuses a local file reached through a link into a hidden folder", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "webdav-mcp-save-"));
+		mkdirSync(join(dir, ".ssh"));
+		writeFileSync(join(dir, ".ssh", "id_ed25519"), "key");
+		symlinkSync(join(dir, ".ssh"), join(dir, "keys"));
+		const { webdav, writes } = setup();
+		const result = await saveFile(webdav, {
+			localFile: join(dir, "keys", "id_ed25519"),
+			path: "/Notes/key",
+		});
+		expect(textOf(result)).toContain("hidden file or folder");
 		expect(writes).toEqual([]);
 	});
 });

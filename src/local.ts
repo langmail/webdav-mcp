@@ -7,6 +7,7 @@
 // a file's content must not be able to talk an agent into reading or
 // writing them.
 
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, normalize, sep } from "node:path";
 
@@ -27,10 +28,22 @@ export function localPath(raw: string): string {
 			`${raw} is not an absolute path on this computer. Pass one such as ~/Downloads/report.pdf or /home/alex/Downloads/report.pdf.`
 		);
 	}
+	refuseHidden(path, raw);
+	return path;
+}
+
+function refuseHidden(path: string, raw: string): void {
 	if (path.split(sep).some((segment) => segment.startsWith("."))) {
 		throw new LocalPathError(
 			`${raw} goes through a hidden file or folder (a name starting with a dot), which hold keys and settings, so this server does not read or write it. Nothing was changed. Pick another path, such as one in ~/Downloads.`
 		);
 	}
-	return path;
+}
+
+/**
+ * Refuses `path`, an existing file or folder, when a symbolic link on it
+ * leads into a hidden file or folder, such as ~/keys pointing at ~/.ssh.
+ */
+export async function refuseHiddenTarget(path: string): Promise<void> {
+	refuseHidden(await realpath(path), path);
 }

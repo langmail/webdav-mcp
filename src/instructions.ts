@@ -29,7 +29,7 @@ const SECTIONS: readonly Section[] = [
 		tools: ["download_file"],
 	},
 	{
-		text: "To save text you wrote or a file from this computer, use save_file; it never replaces an existing file and needs the folder to exist. To make a folder, with any missing folders above it, use create_folder.",
+		text: "To save text you wrote or a file from this computer, use save_file straight away: it never replaces an existing file, and says so when the folder is missing. To make a folder, with any missing folders above it, use create_folder.",
 		tools: ["save_file", "create_folder"],
 	},
 ];
