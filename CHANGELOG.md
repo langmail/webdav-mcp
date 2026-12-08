@@ -1,3 +1,16 @@
+# [0.2.0](https://github.com/langmail/webdav-mcp/compare/v0.1.0...v0.2.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* refuse Word and Excel zip bombs in read_file ([#39](https://github.com/langmail/webdav-mcp/issues/39)) ([102c250](https://github.com/langmail/webdav-mcp/commit/102c250a67233a1e4cb505560ce61941b34caa3f)), closes [#22](https://github.com/langmail/webdav-mcp/issues/22)
+* **search_files:** use Nextcloud search when WEBDAV_URL is a folder in the account ([#42](https://github.com/langmail/webdav-mcp/issues/42)) ([d41b9d3](https://github.com/langmail/webdav-mcp/commit/d41b9d394a2e75bab3a938e4727759c5185ff6bd)), closes [#20](https://github.com/langmail/webdav-mcp/issues/20)
+
+
+### Features
+
+* **search_files:** find files from a year by name or modified time in one search ([#38](https://github.com/langmail/webdav-mcp/issues/38)) ([8e07474](https://github.com/langmail/webdav-mcp/commit/8e0747473636461d9213c5bdd357043e4fcb1ab6)), closes [#19](https://github.com/langmail/webdav-mcp/issues/19)
+
 # [0.1.0](https://github.com/langmail/webdav-mcp/compare/v0.0.0...v0.1.0) (2026-12-07)
 
 
