@@ -125,7 +125,9 @@ describe("restrictToAccess", () => {
 
 describe("createServer", () => {
 	it("answers initialize and tools/list with no settings", async () => {
-		const client = await connect(createServer("everything", createWebdav({})));
+		const client = await connect(
+			await createServer("everything", createWebdav({}))
+		);
 		expect(client.getServerVersion()).toEqual({
 			name: "webdav-mcp",
 			version: packageJson.version,

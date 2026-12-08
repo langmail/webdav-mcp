@@ -2,23 +2,28 @@
 
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { parseAccess } from "./access.js";
 import { offersPostQuantum, readConfig, startLine } from "./config.js";
 import { createServer } from "./server.js";
 import { createWebdav } from "./webdav.js";
 
-export async function main(
+export function main(
 	argv: string[] = process.argv.slice(2),
 	env: Record<string, string | undefined> = process.env
-): Promise<void> {
+): void {
 	const access = parseAccess(argv, env);
 	if (!access.ok) {
 		console.error(access.message);
 		process.exit(2);
 	}
-	const server = createServer(access.level, createWebdav(env));
-	await server.connect(new StdioServerTransport());
+	const webdav = createWebdav(env);
+	// serveStdio answers both protocol eras; clients load the server's skill
+	// only over 2026-07-28 and later, which a bare StdioServerTransport lacks.
+	// It builds the server on the first message, so report what fails there.
+	serveStdio(() => createServer(access.level, webdav), {
+		onerror: (error) => console.error(error),
+	});
 	// stdout is the MCP transport, so the log goes to stderr.
 	console.error(startLine(access.level, readConfig(env), offersPostQuantum()));
 }
@@ -43,5 +48,5 @@ export function isEntryPoint(
 }
 
 if (isEntryPoint(process.argv[1], import.meta.url)) {
-	await main();
+	main();
 }
