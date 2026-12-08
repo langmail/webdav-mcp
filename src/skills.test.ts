@@ -2,13 +2,20 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { describe, expect, it } from "vitest";
 import type { AccessLevel } from "./access.js";
-import { allows, TOOL_ACCESS } from "./access.js";
+import { allows } from "./access.js";
 import { createServer } from "./server.js";
-import { skillFor } from "./skills.js";
 import { createWebdav } from "./webdav.js";
 
 const TOOL_NAME = /\b[a-z]+(?:_[a-z]+)+\b/gu;
 const SKILL = /skill/iu;
+const HEADING = /^## .*/gmu;
+const FINDING = "## Finding the file the user means";
+const SAVING = "## Saving where the user would";
+const SECTIONS_AT: Record<AccessLevel, string[]> = {
+	everything: [FINDING, SAVING, "## Changing a file", "## Deleting"],
+	"no-delete": [FINDING, SAVING],
+	"read-only": [FINDING],
+};
 const LEVELS: readonly AccessLevel[] = ["read-only", "no-delete", "everything"];
 
 async function connect(level: AccessLevel): Promise<Client> {
@@ -44,19 +51,13 @@ describe("the webdav-files skill", () => {
 		expect(file.body).not.toContain("<!--");
 	});
 
-	it("keeps every section when every tool is registered", () => {
-		const all = skillFor(new Set(Object.keys(TOOL_ACCESS)));
-		expect(all.match(/^## /gmu)).toHaveLength(4);
-	});
-
-	it("keeps only the finding section at read-only", () => {
-		const tools = new Set(
-			Object.keys(TOOL_ACCESS).filter((t) => allows("read-only", t))
-		);
-		expect(skillFor(tools).match(/^## .*/gmu)).toEqual([
-			"## Finding the file the user means",
-		]);
-	});
+	it.each(Object.entries(SECTIONS_AT) as [AccessLevel, string[]][])(
+		"serves the sections whose tools %s offers",
+		async (level, sections) => {
+			const [served] = await servedSkills(level);
+			expect(served?.file.body?.match(HEADING)).toEqual(sections);
+		}
+	);
 
 	it("is not mentioned where clients without skills look", async () => {
 		const client = await connect("everything");

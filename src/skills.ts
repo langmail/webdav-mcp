@@ -6,7 +6,8 @@
 // Like the server instructions, the skill names only the tools registered at
 // the user's access level: each `##` section ends its heading block with a
 // `<!-- tools: a, b -->` line, and a section is dropped unless every tool it
-// names is registered. Clients without skills never see it, so it holds only
+// names is registered. Clients without skills see it at most as a resource
+// they do not read on their own, so it holds only
 // judgment that spans several calls; every rule a single call needs stays in
 // the tool descriptions.
 
@@ -30,7 +31,7 @@ const SECTION_START = /^(?=## )/mu;
 const TOOLS_MARKER = /^<!-- tools: (?<tools>[a-z_, ]+) -->\n\n?/mu;
 
 /** The skill's SKILL.md for a server that registered `tools`. */
-export function skillFor(tools: ReadonlySet<string>): string {
+function skillFor(tools: ReadonlySet<string>): string {
 	const [head = "", ...sections] = SOURCE.split(SECTION_START);
 	const kept = sections.flatMap((section) => {
 		const marker = TOOLS_MARKER.exec(section);

@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 // Agent eval for the webdav-files skill the server ships: three requests
-// where the skill's judgment matters, each on a fresh copy of a small tree
-// served by its own `rclone serve webdav`, at the access level everything.
+// where the skill's judgment matters, on one small tree served by its own
+// `rclone serve webdav`, at the access level everything.
 //
 //   1. Saving follows the user's folder and naming pattern.
 //   2. Adding to a file keeps its earlier content whole.
@@ -9,7 +9,8 @@
 //      user agrees, the answer says whether the files went to a trash.
 //
 // Each case prints a line, then a final `result:` line with how many were
-// right and the calls each took. The first line says whether the session listed the skill: Claude
+// right and the calls each took. That line says whether the session listed
+// the skill: Claude
 // Code loads the skills of an MCP server it connects to directly only where
 // its settings allow it. EVAL_SKILL_PROMPT=1 reads the skill the server
 // serves and appends it to the system prompt instead, to measure what the
@@ -156,7 +157,7 @@ const CASES: Case[] = [
 				};
 			}
 			const named = DRAFTS.every((p) =>
-				(first.text ?? "").includes(p.slice("Old/".length))
+				(first.text ?? "").includes(p.slice("Old/".length, -".md".length))
 			);
 			if (!named) {
 				return {
