@@ -98,7 +98,9 @@ function renderTool(tool: Tool): string {
 
 async function listTools(): Promise<Tool[]> {
 	const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-	await createServer("everything", createWebdav({})).connect(serverSide);
+	await (await createServer("everything", createWebdav({}))).connect(
+		serverSide
+	);
 	const client = new Client({ name: "gen-tool-docs", version: "0.0.0" });
 	await client.connect(clientSide);
 	const { tools } = await client.listTools();

@@ -392,6 +392,10 @@ Parameters:
 
 <!-- TOOLS:END -->
 
+### The webdav-files skill
+
+The server also ships a skill, `webdav-files`, over the [MCP skills extension](https://modelcontextprotocol.io/extensions/skills/overview): how to find the file the user means, save new files in the user's own folders and naming, change a file without losing what was in it, and ask before a vague cleanup deletes anything. Like the tools, it covers only what your [access level](#access-levels) allows. Claude Code (v2.1.331 or later) and Claude on the web (in beta) use it; other clients work from the tool descriptions alone, which say everything a single call needs.
+
 ## Example prompts
 
 - What's in my Documents folder?

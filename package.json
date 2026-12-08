@@ -35,7 +35,8 @@
 		"webdav-mcp": "dist/index.js"
 	},
 	"files": [
-		"dist"
+		"dist",
+		"skills"
 	],
 	"scripts": {
 		"build": "tsc && shx chmod +x dist/*.js",
@@ -46,11 +47,12 @@
 		"dev:webdav": "shx mkdir -p .webdav && rclone serve webdav .webdav --addr 127.0.0.1:8080 --user dev --pass dev",
 		"docs": "tsx scripts/gen-tool-docs.ts",
 		"docs:check": "tsx scripts/gen-tool-docs.ts --check",
-		"eval": "npm run build && tsx scripts/eval-find-files.ts && tsx scripts/eval-read-file.ts && tsx scripts/eval-save-file.ts && tsx scripts/eval-organize-files.ts && tsx scripts/eval-delete-files.ts",
+		"eval": "npm run build && tsx scripts/eval-find-files.ts && tsx scripts/eval-read-file.ts && tsx scripts/eval-save-file.ts && tsx scripts/eval-organize-files.ts && tsx scripts/eval-delete-files.ts && tsx scripts/eval-skill.ts",
 		"eval:delete-files": "npm run build && tsx scripts/eval-delete-files.ts",
 		"eval:organize-files": "npm run build && tsx scripts/eval-organize-files.ts",
 		"eval:read-file": "npm run build && tsx scripts/eval-read-file.ts",
 		"eval:save-file": "npm run build && tsx scripts/eval-save-file.ts",
+		"eval:skill": "npm run build && tsx scripts/eval-skill.ts",
 		"fix": "ultracite fix",
 		"knip": "knip",
 		"prepare": "lefthook install",

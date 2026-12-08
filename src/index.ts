@@ -17,7 +17,7 @@ export async function main(
 		console.error(access.message);
 		process.exit(2);
 	}
-	const server = createServer(access.level, createWebdav(env));
+	const server = await createServer(access.level, createWebdav(env));
 	await server.connect(new StdioServerTransport());
 	// stdout is the MCP transport, so the log goes to stderr.
 	console.error(startLine(access.level, readConfig(env), offersPostQuantum()));

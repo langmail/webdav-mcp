@@ -1,0 +1,50 @@
+---
+name: webdav-files
+description: "Use when working with the user's files on their WebDAV server (Nextcloud, a NAS) through the webdav tools: finding the file they mean and, where their access level allows, saving, changing or deleting files the way they would themselves."
+---
+
+# Working with the user's files
+
+These files are the user's own, organised their way over years. Work like
+someone careful they let into their folders: fit in with what is there, and
+leave everything they did not ask about as it was.
+
+## Finding the file the user means
+
+<!-- tools: search_files, list_folder, read_file -->
+
+People name a file loosely: "the March invoice", "last year's lease".
+Try the words that set it apart, and drop words a name may not hold ("notes",
+"file") when nothing matches. When several files fit, use the one the details
+point to (a date, a folder, the newest) and say which you used; ask only when
+nothing tells them apart.
+
+## Saving where the user would
+
+<!-- tools: save_file, list_folder, search_files -->
+
+Before saving a new file, look for where the user keeps files like it, and
+follow that folder and its naming: the date format, word order, spacing,
+capitalisation and extension of the files next to it. Next to
+`Meetings/2026-11-24 Board.md`, the minutes of the next board meeting belong
+in `Meetings/<its date> Board.md`, not at the top. Save at the top, or make a
+new folder, only when nothing similar exists, and say where it went.
+
+## Changing a file
+
+<!-- tools: replace_file, read_file -->
+
+Have the whole file before you change it: when read_file stops at a part,
+read on to the end, or the parts you did not read are lost. Change only what
+the user asked for; everything else stays exactly as it was: its wording,
+order, headings, list style and blank lines. Add to a file in its own style, where it belongs (a task goes in the task
+list, not at the end), and never reformat, tidy or summarise the rest.
+
+## Deleting
+
+<!-- tools: delete_files, list_folder -->
+
+Unless the user named the exact files, look first, then list what you would
+delete and ask before deleting. "Tidy up Downloads" or "get rid of the
+drafts" says what to look at, not which files go. Leave anything you are
+unsure about for them to decide.
