@@ -14,8 +14,19 @@ interface Call {
 export interface Turn {
 	calls: Call[];
 	error?: string;
+	/** The session, to continue with `ask`'s `resume`. */
+	sessionId?: string;
+	/** The skills the session listed at its start. */
+	skills?: string[];
 	/** The agent's final answer. */
 	text?: string;
+}
+
+export interface AskOptions {
+	/** Text added to the system prompt. */
+	appendSystemPrompt?: string;
+	/** A Turn's sessionId: the message continues that session. */
+	resume?: string;
 }
 
 function resultText(content: unknown): string {
@@ -39,13 +50,25 @@ function outcome(msg: {
 		: { text: String(msg.result ?? "") };
 }
 
+/** The session id and the skills from `claude -p`'s init message. */
+function session(msg: {
+	session_id?: string;
+	skills?: string[];
+	subtype?: string;
+	type?: string;
+}): Pick<Turn, "sessionId" | "skills"> {
+	return msg.type === "system" && msg.subtype === "init"
+		? { sessionId: msg.session_id, skills: msg.skills ?? [] }
+		: {};
+}
+
 /** The webdav tool calls, the answer and the error in `claude -p` stream-json. */
 function parseStream(out: string): Turn {
 	const calls = new Map<string, Call>();
-	let end: Pick<Turn, "error" | "text"> = {};
+	let end: Pick<Turn, "error" | "sessionId" | "skills" | "text"> = {};
 	for (const line of out.split("\n").filter((l) => l.trim())) {
 		const msg = JSON.parse(line);
-		end = { ...end, ...outcome(msg) };
+		end = { ...end, ...session(msg), ...outcome(msg) };
 		for (const part of msg.message?.content ?? []) {
 			if (part.type === "tool_use" && part.name.startsWith(TOOL_PREFIX)) {
 				calls.set(part.id, {
@@ -63,8 +86,15 @@ function parseStream(out: string): Turn {
 	return { calls: [...calls.values()], ...end };
 }
 
-/** One user message in a fresh session, with every webdav tool allowed. */
-export function ask(prompt: string, mcpConfig: string): Turn {
+/**
+ * One user message in a fresh session, or in `options.resume`'s, with every
+ * webdav tool allowed.
+ */
+export function ask(
+	prompt: string,
+	mcpConfig: string,
+	options: AskOptions = {}
+): Turn {
 	try {
 		const out = execFileSync(
 			"claude",
@@ -79,6 +109,10 @@ export function ask(prompt: string, mcpConfig: string): Turn {
 				"--output-format",
 				"stream-json",
 				"--verbose",
+				...(options.resume ? ["--resume", options.resume] : []),
+				...(options.appendSystemPrompt
+					? ["--append-system-prompt", options.appendSystemPrompt]
+					: []),
 			],
 			{
 				encoding: "utf8",
