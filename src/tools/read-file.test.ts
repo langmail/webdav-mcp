@@ -18,11 +18,11 @@ const contentOf = (result: CallToolResult): string | undefined =>
 	(result.content[1] as { text?: string } | undefined)?.text;
 
 const BOMB_BYTES = 300 * 1024 * 1024;
-/** 300 MB of zeros deflated to about 300 KB, built once for every bomb. */
-const BOMB = deflateRawSync(Buffer.alloc(BOMB_BYTES), { level: 9 });
-
-/** `file` with one more entry that inflates to 300 MB: a zip bomb. */
-function withBomb(file: Uint8Array): Uint8Array {
+/**
+ * `file` with one more entry, `bomb`, that inflates to 300 MB: a zip bomb.
+ * `bomb` is those 300 MB of zeros, deflated to about 300 KB.
+ */
+function withBomb(file: Uint8Array, bomb: Uint8Array): Uint8Array {
 	const parts: Uint8Array[] = [];
 	const zip = new Zip((error, chunk) => {
 		if (error) {
@@ -36,14 +36,14 @@ function withBomb(file: Uint8Array): Uint8Array {
 		passThrough.push(data, true);
 	}
 	// Already deflated, so fflate only stores it; nothing checks the CRC first.
-	const bomb: ZipInputFile = {
+	const bombEntry: ZipInputFile = {
 		compression: 8,
 		crc: 0,
 		filename: "customXml/item9.xml",
 		size: BOMB_BYTES,
 	};
-	zip.add(bomb);
-	bomb.ondata?.(null, BOMB, true);
+	zip.add(bombEntry);
+	bombEntry.ondata?.(null, bomb, true);
 	zip.end();
 	return Buffer.concat(parts);
 }
@@ -198,9 +198,10 @@ describe("read_file", () => {
 	});
 
 	it("refuses a Word or Excel zip bomb and keeps working", async () => {
+		const bomb = deflateRawSync(Buffer.alloc(BOMB_BYTES), { level: 9 });
 		const { webdav } = setup({
-			"/Docs/Bomb.docx": withBomb(fixture("lease.docx")),
-			"/Docs/Bomb.xlsx": withBomb(fixture("budget.xlsx")),
+			"/Docs/Bomb.docx": withBomb(fixture("lease.docx"), bomb),
+			"/Docs/Bomb.xlsx": withBomb(fixture("budget.xlsx"), bomb),
 		});
 		const results = [
 			await readFile(webdav, { path: "/Docs/Bomb.docx" }),

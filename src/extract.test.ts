@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import {
+	boundedZip,
 	docxText,
 	looksLikeText,
 	pdfPages,
@@ -30,6 +31,48 @@ function withLyingEntry(file: Uint8Array, size: number): Uint8Array {
 				view.setUint32(sizeAt, 1, true);
 			}
 		}
+	}
+	return zip;
+}
+
+const EOCD = 0x06_05_4b_50;
+
+/** The offset of a zip's end of central directory record. */
+function eocdOf(view: DataView): number {
+	let at = view.byteLength - 22;
+	while (view.getUint32(at, true) !== EOCD) {
+		at -= 1;
+	}
+	return at;
+}
+
+/**
+ * `file` with a local entry in front that its central directory leaves out:
+ * a reader that walks local headers from byte 0 would inflate it.
+ */
+function withHiddenEntry(file: Uint8Array, name: string): Uint8Array {
+	const hidden = zipSync({ [name]: new Uint8Array(1000) });
+	const hiddenView = new DataView(hidden.buffer);
+	const prefix = hidden.subarray(
+		0,
+		hiddenView.getUint32(eocdOf(hiddenView) + 16, true)
+	);
+	const zip = new Uint8Array(Buffer.concat([prefix, file]));
+	const view = new DataView(zip.buffer);
+	const eocd = eocdOf(view);
+	let entry = view.getUint32(eocd + 16, true) + prefix.length;
+	view.setUint32(eocd + 16, entry, true);
+	for (let n = 0; n < view.getUint16(eocd + 10, true); n += 1) {
+		view.setUint32(
+			entry + 42,
+			view.getUint32(entry + 42, true) + prefix.length,
+			true
+		);
+		entry +=
+			46 +
+			view.getUint16(entry + 28, true) +
+			view.getUint16(entry + 30, true) +
+			view.getUint16(entry + 32, true);
 	}
 	return zip;
 }
@@ -64,6 +107,24 @@ describe("zip bombs", () => {
 		await expect(
 			xlsxSheets(withLyingEntry(fixture("budget.xlsx"), limit + 1), limit)
 		).rejects.toThrow(TooLargeError);
+	});
+
+	it("passes on only the entries it counted", () => {
+		const hidden = withHiddenEntry(fixture("budget.xlsx"), "xl/bomb.xml");
+		expect(Object.keys(unzipSync(boundedZip(hidden, 1024 * 1024)))).toEqual(
+			Object.keys(unzipSync(fixture("budget.xlsx")))
+		);
+		// An entry past the count the directory's end gives, which JSZip reads.
+		const extra = zipSync({
+			"a.xml": new Uint8Array(10),
+			"b.xml": new Uint8Array(10),
+		});
+		const view = new DataView(extra.buffer);
+		view.setUint16(eocdOf(view) + 8, 1, true);
+		view.setUint16(eocdOf(view) + 10, 1, true);
+		expect(Object.keys(unzipSync(boundedZip(extra, 1024 * 1024)))).toEqual([
+			"a.xml",
+		]);
 	});
 
 	it("reads one that stays under the limit", async () => {

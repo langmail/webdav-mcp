@@ -3,7 +3,7 @@
 // bytes are UTF-8 text at all. Pure JavaScript libraries only, so an `npx`
 // install never needs a native build.
 
-import { Inflate, unzipSync } from "fflate";
+import { Inflate, unzipSync, zipSync } from "fflate";
 import mammoth from "mammoth";
 import readXlsxFile from "read-excel-file/node";
 import { extractText, getDocumentProxy } from "unpdf";
@@ -42,31 +42,49 @@ export class TooLargeError extends Error {
 const INFLATE_CHUNK = 16 * 1024;
 
 /**
- * Throws a TooLargeError once the entries of the zip in `bytes` inflate past
- * `limit` bytes. It inflates each entry the zip's central directory lists, as
- * mammoth and read-excel-file do, a chunk at a time, so the sizes the zip
- * declares (which a crafted file can fake) never count and memory stays low.
+ * The zip in `bytes` rebuilt from what its central directory lists, or a
+ * TooLargeError once its entries inflate past `limit` bytes. Each entry is
+ * inflated a chunk at a time, so sizes the zip declares (which a crafted file
+ * can fake) never count. mammoth, read-excel-file and fflate each find a zip's
+ * entries their own way, so they only ever see the rebuilt zip, never the
+ * original, and a crafted file cannot show them more than was counted here.
  */
-function checkInflatedSize(bytes: Uint8Array, limit: number): void {
-	let total = 0;
-	const count = (size: number): void => {
-		total += size;
-		if (total > limit) {
+export function boundedZip(bytes: Uint8Array, limit: number): Uint8Array {
+	const budget = { left: limit, limit };
+	const files: Record<string, Uint8Array> = {};
+	for (const entry of zipEntries(bytes)) {
+		files[entry.name] = inflated(entry, budget);
+	}
+	return zipSync(files, { level: 1 });
+}
+
+/** An entry's content, taken from `budget.left` as it inflates. */
+function inflated(
+	{ data, method }: { data: Uint8Array; method: number },
+	budget: { left: number; limit: number }
+): Uint8Array {
+	const chunks: Uint8Array[] = [];
+	const add = (chunk: Uint8Array): void => {
+		budget.left -= chunk.length;
+		if (budget.left < 0) {
 			throw new TooLargeError(
-				`its contents unpack to more than the ${limit / 1024 / 1024} MB read_file reads`
+				`its contents unpack to more than the ${budget.limit / 1024 / 1024} MB read_file reads`
 			);
 		}
+		chunks.push(chunk);
 	};
-	for (const { method, data } of zipEntries(bytes)) {
-		if (method === 0) {
-			count(data.length);
-		} else if (method === 8) {
-			const inflate = new Inflate((chunk) => count(chunk.length));
-			for (let at = 0; at < data.length; at += INFLATE_CHUNK) {
-				inflate.push(data.subarray(at, at + INFLATE_CHUNK));
-			}
+	if (method === 0) {
+		add(data);
+	} else if (method === 8) {
+		const inflate = new Inflate(add);
+		for (let at = 0; at < data.length; at += INFLATE_CHUNK) {
+			inflate.push(data.subarray(at, at + INFLATE_CHUNK));
 		}
+		inflate.push(new Uint8Array(0), true);
+	} else {
+		throw new Error(`unsupported zip compression method ${method}`);
 	}
+	return Buffer.concat(chunks);
 }
 
 const EOCD = 0x06_05_4b_50;
@@ -135,10 +153,12 @@ function entrySpan(
 	return { compressed, offset };
 }
 
-/** Each entry a zip's central directory lists: its method and stored data. */
+const utf8Name = new TextDecoder("utf-8");
+
+/** Each entry a zip's central directory lists: its name, method and data. */
 function* zipEntries(
 	bytes: Uint8Array
-): Generator<{ data: Uint8Array; method: number }> {
+): Generator<{ data: Uint8Array; method: number; name: string }> {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	const { count, start } = centralDirectory(view);
 	let entry = start;
@@ -151,6 +171,9 @@ function* zipEntries(
 		yield {
 			data: bytes.subarray(data, data + compressed),
 			method: u16(view, entry + 10),
+			name: utf8Name.decode(
+				bytes.subarray(entry + 46, entry + 46 + u16(view, entry + 28))
+			),
 		};
 		entry +=
 			46 +
@@ -165,9 +188,8 @@ export async function docxText(
 	bytes: Uint8Array,
 	maxInflated = MAX_INFLATED_BYTES
 ): Promise<string> {
-	checkInflatedSize(bytes, maxInflated);
 	const { value } = await mammoth.extractRawText({
-		buffer: Buffer.from(bytes),
+		buffer: Buffer.from(boundedZip(bytes, maxInflated)),
 	});
 	// mammoth ends every paragraph with a blank line.
 	return value.replaceAll("\n\n", "\n").trimEnd();
@@ -220,14 +242,14 @@ export async function xlsxSheets(
 	bytes: Uint8Array,
 	maxInflated = MAX_INFLATED_BYTES
 ): Promise<string[]> {
-	checkInflatedSize(bytes, maxInflated);
-	const cells = largestSheet(bytes);
+	const zip = boundedZip(bytes, maxInflated);
+	const cells = largestSheet(zip);
 	if (cells > MAX_SHEET_CELLS) {
 		throw new TooLargeError(
 			`a sheet spans ${cells} cells, more than the ${MAX_SHEET_CELLS} read_file reads`
 		);
 	}
-	const sheets = await readXlsxFile(Buffer.from(bytes));
+	const sheets = await readXlsxFile(Buffer.from(zip));
 	return sheets.map(({ data, sheet }) =>
 		[
 			`# Sheet: ${sheet}`,
