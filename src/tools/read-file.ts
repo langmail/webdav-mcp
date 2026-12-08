@@ -8,7 +8,7 @@ import {
 	docxText,
 	looksLikeText,
 	pdfPages,
-	TooManyCellsError,
+	TooLargeError,
 	xlsxSheets,
 } from "../extract.js";
 import { normalizePath } from "../paths.js";
@@ -367,7 +367,7 @@ async function textResult(
 	try {
 		parts = await partsOf(form, bytes);
 	} catch (error) {
-		if (error instanceof TooManyCellsError) {
+		if (error instanceof TooLargeError) {
 			return resultOf({
 				...meta,
 				note: `${meta.path} is too large to read here: ${error.message}. To get the original file, use download_file.`,

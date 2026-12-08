@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
+import { deflateRawSync } from "node:zlib";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { unzipSync, zipSync } from "fflate";
+import type { ZipInputFile } from "fflate";
+import { unzipSync, Zip, ZipPassThrough, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { entry, fakeWebdav } from "./fake-webdav.js";
 import { MAX_CHARS, MAX_IMAGE_BYTES, readFile } from "./read-file.js";
@@ -14,6 +16,37 @@ const metaOf = (result: CallToolResult) =>
 	JSON.parse((result.content[0] as { text: string }).text);
 const contentOf = (result: CallToolResult): string | undefined =>
 	(result.content[1] as { text?: string } | undefined)?.text;
+
+const BOMB_BYTES = 300 * 1024 * 1024;
+/** 300 MB of zeros deflated to about 300 KB, built once for every bomb. */
+const BOMB = deflateRawSync(Buffer.alloc(BOMB_BYTES), { level: 9 });
+
+/** `file` with one more entry that inflates to 300 MB: a zip bomb. */
+function withBomb(file: Uint8Array): Uint8Array {
+	const parts: Uint8Array[] = [];
+	const zip = new Zip((error, chunk) => {
+		if (error) {
+			throw error;
+		}
+		parts.push(chunk);
+	});
+	for (const [name, data] of Object.entries(unzipSync(file))) {
+		const passThrough = new ZipPassThrough(name);
+		zip.add(passThrough);
+		passThrough.push(data, true);
+	}
+	// Already deflated, so fflate only stores it; nothing checks the CRC first.
+	const bomb: ZipInputFile = {
+		compression: 8,
+		crc: 0,
+		filename: "customXml/item9.xml",
+		size: BOMB_BYTES,
+	};
+	zip.add(bomb);
+	bomb.ondata?.(null, BOMB, true);
+	zip.end();
+	return Buffer.concat(parts);
+}
 
 const FIRST_PAGE = /^--- Page 1 ---\nINVOICE 2025-03/u;
 
@@ -162,6 +195,24 @@ describe("read_file", () => {
 		expect(result.isError).toBeFalsy();
 		expect(metaOf(result).note).toContain("too large to read here");
 		expect(metaOf(result).note).toContain("download_file");
+	});
+
+	it("refuses a Word or Excel zip bomb and keeps working", async () => {
+		const { webdav } = setup({
+			"/Docs/Bomb.docx": withBomb(fixture("lease.docx")),
+			"/Docs/Bomb.xlsx": withBomb(fixture("budget.xlsx")),
+		});
+		const results = [
+			await readFile(webdav, { path: "/Docs/Bomb.docx" }),
+			await readFile(webdav, { path: "/Docs/Bomb.xlsx" }),
+		];
+		for (const result of results) {
+			expect(result.isError).toBeFalsy();
+			expect(metaOf(result).note).toContain("too large to read here");
+			expect(metaOf(result).note).toContain("download_file");
+		}
+		const next = await readFile(webdav, { path: "/Docs/Lease.docx" });
+		expect(contentOf(next)).toContain("The rent is EUR 950 per month.");
 	});
 
 	it("decodes UTF-16 and Windows-1252 text", async () => {

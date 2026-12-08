@@ -1,11 +1,38 @@
 import { readFileSync } from "node:fs";
+import { unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { docxText, looksLikeText, pdfPages, xlsxSheets } from "./extract.js";
+import {
+	docxText,
+	looksLikeText,
+	pdfPages,
+	TooLargeError,
+	xlsxSheets,
+} from "./extract.js";
 
 const fixture = (name: string): Uint8Array =>
 	new Uint8Array(
 		readFileSync(new URL(`../test-fixtures/${name}`, import.meta.url))
 	);
+
+/** `file` with an entry of `size` zeros whose directory says it is 1 byte. */
+function withLyingEntry(file: Uint8Array, size: number): Uint8Array {
+	const zip = zipSync({
+		...unzipSync(file),
+		"customXml/item9.xml": new Uint8Array(size),
+	});
+	const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+	// Each local and central header of the entry declares its inflated size.
+	for (let at = 0; at < zip.length - 4; at += 1) {
+		const signature = view.getUint32(at, true);
+		if (signature === 0x04_03_4b_50 || signature === 0x02_01_4b_50) {
+			const sizeAt = signature === 0x04_03_4b_50 ? at + 22 : at + 24;
+			if (view.getUint32(sizeAt, true) === size) {
+				view.setUint32(sizeAt, 1, true);
+			}
+		}
+	}
+	return zip;
+}
 
 describe("pdfPages", () => {
 	it("returns the text of each page", async () => {
@@ -25,6 +52,25 @@ describe("docxText", () => {
 		expect(await docxText(fixture("lease.docx"))).toBe(
 			"Lease contract\nThe rent is EUR 950 per month.\nNotice period: three months."
 		);
+	});
+});
+
+describe("zip bombs", () => {
+	it("refuses a Word or Excel file that inflates past the limit, whatever its sizes say", async () => {
+		const limit = 1024 * 1024;
+		await expect(
+			docxText(withLyingEntry(fixture("lease.docx"), limit + 1), limit)
+		).rejects.toThrow(TooLargeError);
+		await expect(
+			xlsxSheets(withLyingEntry(fixture("budget.xlsx"), limit + 1), limit)
+		).rejects.toThrow(TooLargeError);
+	});
+
+	it("reads one that stays under the limit", async () => {
+		const limit = 1024 * 1024;
+		expect(
+			await docxText(withLyingEntry(fixture("lease.docx"), 1000), limit)
+		).toContain("The rent is EUR 950 per month.");
 	});
 });
 
