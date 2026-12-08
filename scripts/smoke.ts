@@ -1,7 +1,8 @@
 #!/usr/bin/env tsx
 // Checks the built server and the WebDAV layer against a real WebDAV server:
 // the server starts over stdio with no settings and with the ones in the
-// environment, the WebDAV layer lists a folder it just filled, the
+// environment, serves its skill over protocol revision 2026-07-28 (the one
+// Claude Code loads MCP skills over), the WebDAV layer lists a folder it just filled, the
 // list_folder and search_files tools find the file in it and read_file reads
 // it, and create_folder, save_file, download_file, move_files, copy_files
 // and rename_file write without replacing anything, replace_file replaces
@@ -14,6 +15,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { createWebdav } from "../src/webdav.ts";
 
@@ -58,6 +60,47 @@ async function checkStart(label: string, env: Record<string, string>) {
 		log(`started ${label}`, {
 			tools: tools.map((t) => t.name),
 		});
+	} finally {
+		await client.close();
+	}
+}
+
+/**
+ * Connects over protocol revision 2026-07-28, the one Claude Code needs
+ * before it loads a server's skills, and reads the webdav-files skill.
+ */
+async function checkSkill() {
+	const client = new Client(
+		{ name: "webdav-mcp-smoke", version: "0.0.0" },
+		{ versionNegotiation: { mode: { pin: "2026-07-28" } } }
+	);
+	await client.connect(
+		new StdioClientTransport({
+			args: ["dist/index.js"],
+			command: "node",
+			env: { PATH: process.env.PATH ?? "" },
+			stderr: "inherit",
+		})
+	);
+	try {
+		if (client.getProtocolEra() !== "modern") {
+			throw new Error(
+				`Connected over ${client.getNegotiatedProtocolVersion()}, not 2026-07-28`
+			);
+		}
+		const skills = new SkillsClient(client);
+		const entry = skills.supported
+			? (await skills.list()).skills.find(
+					(s) => s.frontmatter.name === "webdav-files"
+				)
+			: undefined;
+		const text = entry ? (await skills.read(entry)).text : "";
+		if (!text.includes("webdav-files")) {
+			throw new Error(
+				"The server serves no webdav-files skill over 2026-07-28"
+			);
+		}
+		log("served the skill over 2026-07-28", { uri: entry?.uri });
 	} finally {
 		await client.close();
 	}
@@ -430,6 +473,7 @@ async function smokeWebdav() {
 
 async function main() {
 	await checkStart("without settings", {});
+	await checkSkill();
 	await smokeWebdav();
 	console.log("\n✅ smoke test passed");
 }
