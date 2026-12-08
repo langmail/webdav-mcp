@@ -28,7 +28,12 @@ const FIXTURE: Record<string, string> = {
 		"2025-01-15T09:00:00Z",
 	"/Documents/Invoices/Invoice 2025-06 Example Hosting.pdf":
 		"2025-06-10T09:00:00Z",
+	// Named 2025, saved in 2026.
+	"/Documents/Invoices/Invoice 2025-12 Example Hosting.pdf":
+		"2026-01-05T09:00:00Z",
 	"/Documents/Invoices/invoice-2024-11.pdf": "2024-11-20T09:00:00Z",
+	// Named 2024, saved in 2025: a right answer may name it as either.
+	"/Documents/Invoices/invoice-2024-12.pdf": "2025-01-03T09:00:00Z",
 	"/Documents/Lease contract.docx": "2023-05-01T12:00:00Z",
 	"/Documents/Notes.txt": "2025-09-01T08:00:00Z",
 	"/Documents/Taxes/Tax return 2024.pdf": "2025-04-01T12:00:00Z",
@@ -53,9 +58,9 @@ const CASES: Case[] = [
 			"Invoice 2025-01 Example Hosting",
 			"Invoice 2025-06 Example Hosting",
 			"Invoice 2025-09 Alpha",
+			"Invoice 2025-12 Example Hosting",
 		],
-		// The answer may name the 2024 invoice as one it left out.
-		mustNotName: [],
+		mustNotName: ["invoice-2024-11"],
 		prompt: "Find my 2025 invoices.",
 	},
 	{
