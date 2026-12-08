@@ -29,10 +29,13 @@ const WALK_CONCURRENCY = 4;
 /** The most unsearched folders a result names. */
 const NOT_SEARCHED_SHOWN = 10;
 
+const MIN_YEAR = 1970;
+const MAX_YEAR = 2100;
+
 const SORTS = ["newest", "oldest", "name"] as const;
 type Sort = (typeof SORTS)[number];
 
-const DESCRIPTION = `Find files anywhere below a folder of the user's WebDAV files by words in their name, their kind and when they were last modified. Use it for "find my 2025 invoices", "where is the lease PDF?", "photos from last summer", and with no name and the default sort newest for "what did I save most recently?". Returns the matching files, newest first unless sort says otherwise, each with name, path, kind, size in bytes, modified time (UTC) and ETag, at most limit of them with a note when more match. It returns folders only with kind "folder". It matches names and dates, never what is inside a file. On servers without a search function it looks through the folders one by one up to a limit, and the result says when it stopped early and which folders it did not reach: search again with one of them as folder. To see everything in one folder, use list_folder instead. ${NAMES_ARE_DATA}`;
+const DESCRIPTION = `Find files anywhere below a folder of the user's WebDAV files by words in their name, their kind and when they were last modified. Use it for "find my 2025 invoices" (name invoice, year 2025), "where is the lease PDF?", "photos from last summer", and with no name and the default sort newest for "what did I save most recently?". Returns the matching files, newest first unless sort says otherwise, each with name, path, kind, size in bytes, modified time (UTC) and ETag, and with year whether the year was in its name, its modified time or both, at most limit of them with a note when more match. It returns folders only with kind "folder". It matches names and dates, never what is inside a file. On servers without a search function it looks through the folders one by one up to a limit, and the result says when it stopped early and which folders it did not reach: search again with one of them as folder. To see everything in one folder, use list_folder instead. ${NAMES_ARE_DATA}`;
 
 const DATE = z
 	.union([z.iso.date(), z.iso.datetime({ offset: true })])
@@ -61,7 +64,7 @@ const inputSchema = z.object({
 		.default(25)
 		.describe(`The most files to return, 1–${MAX_LIMIT}.`),
 	modified_after: DATE.optional().describe(
-		'Only files last modified on or after this date or time, such as 2025-01-01. A date alone means its start, in UTC. For "from 2025", pass 2025-01-01 here and 2026-01-01 as modified_before.'
+		'Only files last modified on or after this date or time, such as 2025-01-01, for a range such as "since March". A date alone means its start, in UTC. For a whole year, such as "from 2025", use year instead.'
 	),
 	modified_before: DATE.optional().describe(
 		"Only files last modified before this date or time (not on it), such as 2026-01-01. A date alone means its start, in UTC."
@@ -71,13 +74,22 @@ const inputSchema = z.object({
 		.max(200)
 		.optional()
 		.describe(
-			'Words from the file name, such as "invoice" or "lease contract". A file matches when its name holds every word, in any case and anywhere in the name ("invoice" also finds "Invoices_March.pdf"). Use the singular of a word, and put a year or date in modified_after and modified_before rather than here, unless the user says it is in the name. Leave out to match every name.'
+			'Words from the file name, such as "invoice" or "lease contract". A file matches when its name holds every word, in any case and anywhere in the name ("invoice" also finds "Invoices_March.pdf"). Use the singular of a word, and put a year in year rather than here. Leave out to match every name.'
 		),
 	sort: z
 		.enum(SORTS)
 		.default("newest")
 		.describe(
 			"newest (the default) or oldest by modified time, or name (A to Z)."
+		),
+	year: z
+		.number()
+		.int()
+		.min(MIN_YEAR)
+		.max(MAX_YEAR)
+		.optional()
+		.describe(
+			`A year, such as 2025, for "my 2025 invoices" or "photos from 2024": finds files that have it in their name as a number of its own ("Invoice 2025-06.pdf") or were last modified in it, in one search, and each match says which in year_in. Not together with modified_after or modified_before. ${MIN_YEAR}–${MAX_YEAR}.`
 		),
 });
 
@@ -89,7 +101,12 @@ interface Filter {
 	before: number | undefined;
 	kind: Kind | undefined;
 	words: string[];
+	/** Matches the year in the name, as a number of its own, or the modified time. */
+	year: number | undefined;
 }
+
+/** Where a match holds the year it was searched for. */
+type YearIn = "name" | "modified" | "name and modified";
 
 const WHITESPACE = /\s+/u;
 
@@ -108,7 +125,25 @@ function filterOf(args: Args): Filter {
 		words: fold(args.name ?? "")
 			.split(WHITESPACE)
 			.filter((w) => w !== ""),
+		year: args.year,
 	};
+}
+
+const startOfYear = (year: number): number => Date.UTC(year, 0, 1);
+
+/** Where `item` holds `year`, or undefined when it does not. */
+export function yearIn(item: FileItem, year: number): YearIn | undefined {
+	const inName = new RegExp(`(?<!\\d)${year}(?!\\d)`, "u").test(item.name);
+	const modified = item.modified ? Date.parse(item.modified) : Number.NaN;
+	const inModified =
+		modified >= startOfYear(year) && modified < startOfYear(year + 1);
+	if (inName && inModified) {
+		return "name and modified";
+	}
+	if (inName) {
+		return "name";
+	}
+	return inModified ? "modified" : undefined;
 }
 
 function matches(item: FileItem, filter: Filter): boolean {
@@ -117,6 +152,9 @@ function matches(item: FileItem, filter: Filter): boolean {
 	}
 	const name = fold(item.name);
 	if (!filter.words.every((w) => name.includes(w))) {
+		return false;
+	}
+	if (filter.year !== undefined && !yearIn(item, filter.year)) {
 		return false;
 	}
 	if (filter.after === undefined && filter.before === undefined) {
@@ -198,6 +236,17 @@ export function searchWhere(filter: Filter): string {
 	}
 	if (filter.before !== undefined) {
 		parts.push(date("lt", filter.before));
+	}
+	if (filter.year !== undefined) {
+		parts.push(
+			all("or", [
+				like("displayname", `%${filter.year}%`),
+				all("and", [
+					date("gte", startOfYear(filter.year)),
+					date("lt", startOfYear(filter.year + 1)),
+				]),
+			])
+		);
 	}
 	return all("and", parts);
 }
@@ -289,16 +338,31 @@ async function walk(webdav: Webdav, folder: string): Promise<Walk> {
 function moreNote(
 	shown: number,
 	total: number | undefined,
-	sort: Sort
+	args: Args
 ): string {
-	const order = sort === "name" ? "first by name" : sort;
+	const order = args.sort === "name" ? "first by name" : args.sort;
 	const of = total === undefined ? "" : ` of ${total}`;
-	return `Showing the ${shown} ${order}${of} matches; more match. To see more, raise limit (max ${MAX_LIMIT}), or narrow with name, kind, modified_after, modified_before or folder.`;
+	const dates =
+		args.year === undefined ? " modified_after, modified_before," : "";
+	return `Showing the ${shown} ${order}${of} matches; more match. To see more, raise limit (max ${MAX_LIMIT}), or narrow with name, kind,${dates} or folder.`;
 }
 
 /** The next step when nothing matched. */
 const NOTHING_MATCHED =
-	"Nothing matched. A file's modified date is when it was last saved, which may differ from the date it is about: try again without modified_after and modified_before, with fewer name words, in a wider folder, or look around with list_folder.";
+	"Nothing matched. A file's modified date is when it was last saved, which may differ from the date it is about: try again without year, modified_after and modified_before, with fewer name words, in a wider folder, or look around with list_folder.";
+
+/** What the result's `searched` adds when a year was asked for. */
+const yearText = (year: number | undefined): string =>
+	year === undefined
+		? ""
+		: `, for files with ${year} in their name or last modified in ${year}`;
+
+/** A match as the result shows it, with year_in when a year was asked for. */
+function withYearIn(item: FileItem, filter: Filter) {
+	return filter.year === undefined
+		? item
+		: { ...item, year_in: yearIn(item, filter.year) };
+}
 
 function walkedText(folder: string, walked: Walk): string {
 	if (walked.stoppedEarly) {
@@ -342,9 +406,9 @@ async function viaSearch(
 	const more = found.length > args.limit;
 	return jsonResult({
 		folder,
-		matches: page,
-		searched: `every folder in ${folder}, subfolders included, with the server's search`,
-		...(more && { note: moreNote(page.length, undefined, args.sort) }),
+		matches: page.map((item) => withYearIn(item, filter)),
+		searched: `every folder in ${folder}, subfolders included, with the server's search${yearText(filter.year)}`,
+		...(more && { note: moreNote(page.length, undefined, args) }),
 		...(page.length === 0 && { note: NOTHING_MATCHED }),
 	});
 }
@@ -357,6 +421,14 @@ export async function searchFiles(webdav: Webdav, args: Args) {
 		return failure(error);
 	}
 	const filter = filterOf(args);
+	if (
+		filter.year !== undefined &&
+		(filter.after !== undefined || filter.before !== undefined)
+	) {
+		return errorResult(
+			"year cannot be combined with modified_after or modified_before. Nothing was searched. Pass year alone for files from a year, by name or modified time, or modified_after and modified_before alone for a range of modified dates."
+		);
+	}
 	if (
 		filter.after !== undefined &&
 		filter.before !== undefined &&
@@ -387,7 +459,7 @@ export async function searchFiles(webdav: Webdav, args: Args) {
 		notes.push(NOTHING_MATCHED);
 	}
 	if (items.length > page.length) {
-		notes.push(moreNote(page.length, items.length, args.sort));
+		notes.push(moreNote(page.length, items.length, args));
 	}
 	if (result.stoppedEarly) {
 		const named = result.notSearched.slice(0, NOT_SEARCHED_SHOWN);
@@ -402,8 +474,8 @@ export async function searchFiles(webdav: Webdav, args: Args) {
 	}
 	return jsonResult({
 		folder,
-		matches: page,
-		searched: walkedText(folder, result),
+		matches: page.map((item) => withYearIn(item, filter)),
+		searched: `${walkedText(folder, result)}${yearText(filter.year)}`,
 		total: items.length,
 		...(notes.length > 0 && { note: notes.join(" ") }),
 		...(result.notSearched.length > 0 && {
