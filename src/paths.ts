@@ -118,8 +118,12 @@ export function isUnderRoot(config: WebdavConfig, url: URL): boolean {
 	return relativeSegments(config, url) !== undefined;
 }
 
-/** A Nextcloud or ownCloud files URL: its DAV root, then `files/<user>/`. */
-const NEXTCLOUD_FILES = /^(?<davRoot>.*\/remote\.php\/dav\/)files\/[^/]+\/$/u;
+/**
+ * A Nextcloud or ownCloud files URL: its DAV root, then `files/<user>/`, then
+ * any folder in the account. The first `remote.php/dav/files/<user>/` wins
+ * (lazy, no end anchor), so a folder of that name cannot move the DAV root.
+ */
+const NEXTCLOUD_FILES = /^(?<davRoot>.*?\/remote\.php\/dav\/)files\/[^/]+\//u;
 
 /**
  * Where the server may answer SEARCH (RFC 5323) for the root folder: the

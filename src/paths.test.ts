@@ -205,6 +205,44 @@ describe("searchArbiterCandidates", () => {
 			"https://cloud.example.com/nc/remote.php/dav/",
 		]);
 	});
+
+	it("adds Nextcloud's DAV root for a folder inside the account", () => {
+		const candidatesFor = (WEBDAV_URL: string) => {
+			const result = readConfig({
+				WEBDAV_PASSWORD: "secret",
+				WEBDAV_URL,
+				WEBDAV_USERNAME: "alex",
+			});
+			return result.ok && searchArbiterCandidates(result.config).map(String);
+		};
+		expect(
+			candidatesFor(
+				"https://cloud.example.com/remote.php/dav/files/alex/Documents/"
+			)
+		).toEqual([
+			"https://cloud.example.com/remote.php/dav/files/alex/Documents/",
+			"https://cloud.example.com/remote.php/dav/",
+		]);
+		expect(
+			candidatesFor(
+				"https://cloud.example.com/nc/remote.php/dav/files/alex/Documents/2025/Taxes"
+			)
+		).toEqual([
+			"https://cloud.example.com/nc/remote.php/dav/files/alex/Documents/2025/Taxes/",
+			"https://cloud.example.com/nc/remote.php/dav/",
+		]);
+	});
+
+	it("is the root alone for a Nextcloud URL that is not a files URL", () => {
+		const result = readConfig({
+			WEBDAV_PASSWORD: "secret",
+			WEBDAV_URL: "https://cloud.example.com/remote.php/webdav/Documents/",
+			WEBDAV_USERNAME: "alex",
+		});
+		expect(
+			result.ok && searchArbiterCandidates(result.config).map(String)
+		).toEqual(["https://cloud.example.com/remote.php/webdav/Documents/"]);
+	});
 });
 
 describe("capabilitiesUrl", () => {
