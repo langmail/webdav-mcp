@@ -1,3 +1,10 @@
+# [0.3.0](https://github.com/langmail/webdav-mcp/compare/v0.2.0...v0.3.0) (2026-12-08)
+
+
+### Features
+
+* ship a skill for working with the user's files ([#41](https://github.com/langmail/webdav-mcp/issues/41)) ([799e215](https://github.com/langmail/webdav-mcp/commit/799e21581e2c49ce0f5b942651fb98769b603837)), closes [#11](https://github.com/langmail/webdav-mcp/issues/11)
+
 # [0.2.0](https://github.com/langmail/webdav-mcp/compare/v0.1.0...v0.2.0) (2026-12-08)
 
 
