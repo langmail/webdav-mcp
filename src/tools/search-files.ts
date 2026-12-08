@@ -343,8 +343,8 @@ function moreNote(
 	const order = args.sort === "name" ? "first by name" : args.sort;
 	const of = total === undefined ? "" : ` of ${total}`;
 	const dates =
-		args.year === undefined ? "modified_after, modified_before" : "year";
-	return `Showing the ${shown} ${order}${of} matches; more match. To see more, raise limit (max ${MAX_LIMIT}), or narrow with name, kind, ${dates} or folder.`;
+		args.year === undefined ? " modified_after, modified_before," : "";
+	return `Showing the ${shown} ${order}${of} matches; more match. To see more, raise limit (max ${MAX_LIMIT}), or narrow with name, kind,${dates} or folder.`;
 }
 
 /** The next step when nothing matched. */

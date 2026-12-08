@@ -173,9 +173,7 @@ describe("search_files by walking the folders", () => {
 
 	it("names other date inputs only without year in the more-match note", async () => {
 		const withYear = await search({ limit: 1, year: 2025 });
-		expect(withYear.json.note).toContain(
-			"narrow with name, kind, year or folder"
-		);
+		expect(withYear.json.note).toContain("narrow with name, kind, or folder");
 		const without = await search({ limit: 1 });
 		expect(without.json.note).toContain("modified_after, modified_before");
 	});
@@ -190,6 +188,20 @@ describe("search_files by walking the folders", () => {
 		expect(textOf(result)).toContain("year");
 		expect(textOf(result)).toContain("modified_after and modified_before");
 		expect(fake.listed).toEqual([]);
+		let searched = false;
+		const withSearch = fakeWebdav(tree, {
+			search: () => {
+				searched = true;
+				return Promise.resolve([]);
+			},
+		});
+		const before = await search(
+			{ modified_before: "2026-01-01", year: 2025 },
+			withSearch.webdav
+		);
+		expect(before.isError).toBe(true);
+		expect(searched).toBe(false);
+		expect(withSearch.listed).toEqual([]);
 	});
 
 	it("says when the folder is a file or missing", async () => {
