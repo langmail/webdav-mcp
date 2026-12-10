@@ -10,14 +10,14 @@ import type { DeletedEntry, Webdav } from "../webdav.js";
 import { PAGE_SIZE } from "./list-folder.js";
 import { failure, jsonResult, NAMES_ARE_DATA, READ_ONLY } from "./result.js";
 
-const DESCRIPTION = `List the files and folders the user deleted that are still in the server's trash (Nextcloud keeps one). Use it for "I deleted the budget spreadsheet, can I get it back?" or "what did I delete last week?". Returns each deleted item's path (where it was), name, kind, size in bytes and when it was deleted (UTC), newest deletion first, at most ${PAGE_SIZE} at a time; when more remain, the result gives next_offset. A deleted folder is one item, with everything that was in it. On a server that keeps no trash it says so: deleted files then come back only from a backup the user keeps elsewhere. ${NAMES_ARE_DATA}`;
+const DESCRIPTION = `List the files and folders the user deleted that are still in the server's trash (Nextcloud keeps one). Use it for "I deleted the budget spreadsheet, can I get it back?" or "what did I delete last week?". Returns each deleted item's path (where it was), name, kind, size in bytes and when it was deleted (UTC), newest deletion first, at most ${PAGE_SIZE} at a time; when more remain, the result gives next_offset. A deleted folder is one item, with everything that was in it. It only lists: the user restores an item from the trash in the server's web interface. On a server that keeps no trash it says so: deleted files then come back only from a backup the user keeps elsewhere. For files that still exist, use search_files or list_folder. ${NAMES_ARE_DATA}`;
 
 const inputSchema = z.object({
 	folder: z
 		.string()
 		.default("/")
 		.describe(
-			'Only items that were in this folder or below it, such as "/Documents". "/" (the default) is everything this server can see.'
+			'Only items that were in this folder or below it, such as "/Documents". "/" (the default) is everything deleted from the top folder this server can see.'
 		),
 	name: z
 		.string()
@@ -86,11 +86,14 @@ export async function listDeletedFiles(
 	const next = args.offset + page.length;
 	const more = next < items.length;
 	return jsonResult({
-		deleted_files: page,
+		entries: page,
 		folder,
 		total: items.length,
 		...(items.length === 0 && {
-			note: "Nothing in the trash matches. Try fewer name words or a wider folder; an item may also have been removed from the trash already, and then comes back only from a backup.",
+			note:
+				trash.entries.length === 0
+					? "The trash is empty: an item removed from it comes back only from a backup the user keeps elsewhere."
+					: "Nothing in the trash matches. Try fewer name words or a wider folder; an item may also have been removed from the trash already, and then comes back only from a backup.",
 		}),
 		...(more && {
 			next_offset: next,

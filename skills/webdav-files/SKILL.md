@@ -56,5 +56,5 @@ unsure about for them to decide.
 
 When the user misses a file, look for it where it should be first; if it is
 not there, look in the trash with list_deleted_files and tell them where it
-was and when it was deleted. Say plainly when the server keeps no trash:
-then only a backup kept elsewhere has it.
+was and when it was deleted. When it cannot list a trash, tell the user
+what it says: with no trash at all, only a backup kept elsewhere has it.

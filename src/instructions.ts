@@ -41,7 +41,7 @@ const SECTIONS: readonly Section[] = [
 		tools: ["replace_file", "delete_files", "read_file"],
 	},
 	{
-		text: "To find a file the user deleted, use list_deleted_files: it lists what is in the server's trash, with where each item was and when it was deleted, or says the server keeps no trash.",
+		text: "To find a file the user deleted, use list_deleted_files: it lists what is in the server's trash, with where each item was and when it was deleted; tell the user what it says when it cannot list one.",
 		tools: ["list_deleted_files"],
 	},
 ];

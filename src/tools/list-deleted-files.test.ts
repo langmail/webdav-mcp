@@ -1,6 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import type { DeletedEntry } from "../webdav.js";
+import { WebdavError } from "../webdav.js";
 import { fakeWebdav } from "./fake-webdav.js";
 import { listDeletedFiles } from "./list-deleted-files.js";
 import { PAGE_SIZE } from "./list-folder.js";
@@ -39,7 +40,7 @@ describe("list_deleted_files", () => {
 		const result = await listDeletedFiles(webdav, defaults);
 		expect(result.isError).toBeFalsy();
 		expect(parse(result)).toEqual({
-			deleted_files: [
+			entries: [
 				{
 					deleted: "2026-12-09T10:00:00.000Z",
 					kind: "folder",
@@ -80,21 +81,27 @@ describe("list_deleted_files", () => {
 		const byName = parse(
 			await listDeletedFiles(webdav, { ...defaults, name: "BUDGET" })
 		);
-		expect(byName.deleted_files.map((f: { path: string }) => f.path)).toEqual([
+		expect(byName.entries.map((f: { path: string }) => f.path)).toEqual([
 			"/Work/Notes/budget draft.md",
 			"/Budget 2026.xlsx",
 		]);
 		const inWork = parse(
 			await listDeletedFiles(webdav, { ...defaults, folder: "Work" })
 		);
-		expect(inWork.deleted_files.map((f: { path: string }) => f.path)).toEqual([
+		expect(inWork.entries.map((f: { path: string }) => f.path)).toEqual([
 			"/Work/Old",
+			"/Work/Notes/budget draft.md",
+		]);
+		const both = parse(
+			await listDeletedFiles(webdav, { ...defaults, name: "draft budget" })
+		);
+		expect(both.entries.map((f: { path: string }) => f.path)).toEqual([
 			"/Work/Notes/budget draft.md",
 		]);
 		const none = parse(
 			await listDeletedFiles(webdav, { ...defaults, name: "lease" })
 		);
-		expect(none).toMatchObject({ deleted_files: [], total: 0 });
+		expect(none).toMatchObject({ entries: [], total: 0 });
 		expect(none.note).toContain("Nothing in the trash matches");
 	});
 
@@ -104,12 +111,12 @@ describe("list_deleted_files", () => {
 		);
 		const { webdav } = fakeWebdav([], { trash: many });
 		const first = parse(await listDeletedFiles(webdav, defaults));
-		expect(first.deleted_files).toHaveLength(PAGE_SIZE);
+		expect(first.entries).toHaveLength(PAGE_SIZE);
 		expect(first.next_offset).toBe(PAGE_SIZE);
 		const second = parse(
 			await listDeletedFiles(webdav, { ...defaults, offset: PAGE_SIZE })
 		);
-		expect(second.deleted_files).toHaveLength(5);
+		expect(second.entries).toHaveLength(5);
 		expect(second.next_offset).toBeUndefined();
 	});
 
@@ -120,6 +127,18 @@ describe("list_deleted_files", () => {
 		expect(parse(result).note).toContain("keeps no trash");
 		expect(parse(result).note).toContain("backup");
 		expect(writes).toEqual([]);
+	});
+
+	it("says when the trash cannot be listed through this WEBDAV_URL, or fails", async () => {
+		const { webdav } = fakeWebdav([]);
+		webdav.listTrash = () => Promise.resolve({ status: "unreachable" });
+		const unreachable = await listDeletedFiles(webdav, defaults);
+		expect(unreachable.isError).toBeFalsy();
+		expect(parse(unreachable).note).toContain("web interface");
+		webdav.listTrash = () =>
+			Promise.reject(new WebdavError("trash answered HTTP 404", 404));
+		const failed = await listDeletedFiles(webdav, defaults);
+		expect(failed.isError).toBe(true);
 	});
 
 	it("refuses a folder outside the root", async () => {

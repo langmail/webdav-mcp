@@ -331,7 +331,7 @@ async function checkTrash(client: Client, deleted: string, deletedTo: string) {
 		await callOk(client, "list_deleted_files", { folder, name })
 	);
 	if (deletedTo === "trash") {
-		const found = listed.deleted_files?.find(
+		const found = listed.entries?.find(
 			(f: { path: string }) => f.path === deleted
 		);
 		if (!(found?.deleted && found.kind === "text")) {

@@ -487,7 +487,7 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 		}
 		if (!response.ok) {
 			throw new WebdavError(
-				`The WebDAV server answered the request for its trash with HTTP ${response.status}. Nothing was changed.`,
+				`The WebDAV server answered the request for its trash with HTTP ${response.status}, so it cannot be listed here. Nothing was changed. The user can look in the trash in the server's web interface.`,
 				response.status
 			);
 		}
