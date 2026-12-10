@@ -146,7 +146,9 @@ export function searchArbiterCandidates(config: WebdavConfig): URL[] {
 }
 
 /** Everything before `remote.php/` in a Nextcloud or ownCloud WebDAV URL. */
-const REMOTE_PHP = /^(?<base>.*\/)remote\.php\//u;
+// The first remote.php/ (lazy), like NEXTCLOUD_FILES, so a folder of that
+// name in the account cannot move where OCS requests go.
+const REMOTE_PHP = /^(?<base>.*?\/)remote\.php\//u;
 
 /**
  * An OCS endpoint of a Nextcloud or ownCloud server, such as

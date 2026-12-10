@@ -6,8 +6,8 @@ import { z } from "zod";
 import type { WebdavConfig } from "../config.js";
 import { accountPaths, fromAccountPath, normalizePath } from "../paths.js";
 import type { Webdav } from "../webdav.js";
-import { WebdavError } from "../webdav.js";
 import {
+	entryAt,
 	errorResult,
 	failure,
 	jsonResult,
@@ -23,9 +23,20 @@ export const ABOVE_ROOT = "through a folder above this server's folder";
 const LIMIT =
 	"It lists the shares the user made and those others made of the user's files; when someone else shared a file or folder with the user, that person's other shares of it are not visible.";
 
-const DESCRIPTION = `List who can open the user's files through the server's sharing (Nextcloud and ownCloud): the people, groups, email addresses and public links. Use it for "who can see my Contracts folder?" or "what have I shared?". With a path, it returns that file's or folder's shares and those of every folder above it, whose access reaches it too: each share's who (type user, group, email or link, a name and, except for links, an id), access (view or edit), until (the date it expires, when set), a link's url and has_password, and via (the folder above that gives the access, or "${ABOVE_ROOT}"). Without a path, it lists everything shared in the folder this server can see, each with its path. ${LIMIT} On other servers it says sharing is not available. ${NAMES_ARE_DATA}`;
+/** Shares per page in a listing without a path. */
+export const PAGE_SIZE = 200;
+
+const DESCRIPTION = `List who can open the user's files through the server's sharing (Nextcloud and ownCloud): the people, groups, email addresses and public links. Use it for "who can see my Contracts folder?" or "what have I shared?". With a path, it returns that file's or folder's shares and those of every folder above it, whose access reaches it too: each share's who (type user, group, email or link, a name and, except for links, an id), access (view, edit, or upload for a link that can add files but not open them), until (the date it expires, when set), a link's url and has_password, and via (the folder above that gives the access, or "${ABOVE_ROOT}"). Without a path, it lists everything shared in the folder this server can see, each share with the path it is on, or with via when it comes from above this server's folder, at most ${PAGE_SIZE} at a time; when more remain, the result gives next_offset. ${LIMIT} When the server is not Nextcloud or ownCloud, or its sharing is turned off, it says sharing is not available. ${NAMES_ARE_DATA}`;
 
 const inputSchema = z.object({
+	offset: z
+		.number()
+		.int()
+		.min(0)
+		.default(0)
+		.describe(
+			"Without a path only: skip this many shares, the next_offset a previous result gave. Leave out to start at the first."
+		),
 	path: z
 		.string()
 		.optional()
@@ -51,7 +62,7 @@ interface OcsShare {
 
 /** A share as list_shares returns it. */
 interface Share {
-	access: "edit" | "view";
+	access: "edit" | "upload" | "view";
 	has_password?: boolean;
 	/** The shared item, in a listing without a path. */
 	path?: string;
@@ -75,11 +86,17 @@ const USERS = new Set([0, 6]);
 const DATE = /^\d{4}-\d{2}-\d{2}/u;
 
 /**
- * Whether OCS permissions (a bit field: 1 read, 2 update, 4 create, 8
- * delete, 16 share) let the share change anything: any of bits 2, 4 and 8.
+ * What OCS permissions (a bit field: 1 read, 2 update, 4 create, 8 delete,
+ * 16 share) let the share do: view with read alone, edit with read and any
+ * of 2, 4 and 8, and upload without read (a link that only takes files).
  */
-const canEdit = (permissions: unknown): boolean =>
-	Math.floor(Number(permissions) / 2) % 8 > 0;
+function accessOf(permissions: unknown): Share["access"] {
+	const bits = Number(permissions);
+	if (bits % 2 === 0) {
+		return "upload";
+	}
+	return Math.floor(bits / 2) % 8 > 0 ? "edit" : "view";
+}
 
 /**
  * The share as list_shares returns it. `aboveRoot` leaves out a link's url
@@ -91,7 +108,7 @@ function toShare(raw: OcsShare, aboveRoot: boolean): Share {
 	const type = Number(raw.share_type);
 	const expiration = str(raw.expiration)?.match(DATE)?.[0];
 	const share: Share = {
-		access: canEdit(raw.permissions) ? "edit" : "view",
+		access: accessOf(raw.permissions),
 		who: { name: "", type: "group" },
 		...(expiration && { until: expiration }),
 	};
@@ -130,7 +147,10 @@ const sharesOf = async (webdav: Webdav, accountPath: string) =>
 	sharesIn(await webdav.ocs(SHARES, { path: accountPath, reshares: "true" }));
 
 const UNAVAILABLE =
-	"Sharing is not available here: this WebDAV server is not Nextcloud or ownCloud, or its sharing is turned off. Nothing was read or changed, and nobody can be shown as having access through it.";
+	"Sharing is not available here: this WebDAV server is not Nextcloud or ownCloud, or its sharing is turned off, so this server cannot tell who the user's files are shared with. Nothing was changed.";
+
+const UNANSWERED =
+	"Could not ask the server whether it shares files: its capabilities did not answer. Nothing was changed. Try again; if it keeps failing, list_folder shows whether the server is reachable and the login works.";
 
 /**
  * The shares of every account path in `paths` (from accountPaths, top
@@ -166,22 +186,24 @@ export async function listShares(
 		const config = webdav.config();
 		const path = args.path === undefined ? undefined : normalizePath(args.path);
 		const chain = accountPaths(config, path ?? "/");
-		const { sharing } = await webdav.capabilities();
-		if (!(chain && sharing)) {
+		if (!chain) {
+			return errorResult(UNAVAILABLE);
+		}
+		const { sharing, unanswered } = await webdav.capabilities();
+		if (unanswered) {
+			return errorResult(UNANSWERED);
+		}
+		if (!sharing) {
 			return errorResult(UNAVAILABLE);
 		}
 		if (path !== undefined) {
-			const shares = await inherited(webdav, config, chain, true).catch(
-				(error: unknown) => {
-					if (error instanceof WebdavError && error.status === 404) {
-						throw new WebdavError(
-							`${path} does not exist on the WebDAV server. List the folder above it with list_folder to see what is there.`,
-							404
-						);
-					}
-					throw error;
-				}
-			);
+			// One request per folder above it follows, so only for what exists.
+			if (!(await entryAt(webdav, path))) {
+				return errorResult(
+					`${path} does not exist on the WebDAV server. List the folder above it with list_folder to see what is there.`
+				);
+			}
+			const shares = await inherited(webdav, config, chain, true);
 			return jsonResult({
 				path,
 				shares,
@@ -207,11 +229,22 @@ export async function listShares(
 			return itemPath ? [{ path: itemPath, ...toShare(raw, false) }] : [];
 		});
 		const shares = [...above, ...inside];
+		const page = shares.slice(args.offset, args.offset + PAGE_SIZE);
+		const next = args.offset + page.length;
 		return jsonResult({
-			shares,
+			shares: page,
+			total: shares.length,
 			...(shares.length === 0 && {
 				note: `Nothing in the folder this server can see is shared. ${LIMIT}`,
 			}),
+			...(next < shares.length && {
+				next_offset: next,
+				note: `Showing shares ${args.offset + 1}–${next} of ${shares.length}. To list the next ones, call list_shares again with offset ${next}.`,
+			}),
+			...(page.length === 0 &&
+				shares.length > 0 && {
+					note: `offset ${args.offset} is past the last of ${shares.length} shares. Leave offset out to start at the first.`,
+				}),
 		});
 	} catch (error) {
 		return failure(error);

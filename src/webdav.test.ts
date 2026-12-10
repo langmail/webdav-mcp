@@ -471,7 +471,10 @@ describe("capabilities", () => {
 			capabilities(true)
 		);
 		const flaky = createWebdav(nextcloud, broken.fetchImpl);
-		expect((await flaky.capabilities()).trash).toBe(false);
+		expect(await flaky.capabilities()).toEqual({
+			trash: false,
+			unanswered: true,
+		});
 		expect((await flaky.capabilities()).trash).toBe(true);
 		const moved = stubFetch(
 			Response.redirect("https://evil.example/caps", 302)

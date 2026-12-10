@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { WebdavError } from "../webdav.js";
-import { fakeWebdav } from "./fake-webdav.js";
-import { ABOVE_ROOT, listShares } from "./list-shares.js";
+import { entry, fakeWebdav } from "./fake-webdav.js";
+import { ABOVE_ROOT, listShares, PAGE_SIZE } from "./list-shares.js";
 
 const textOf = (result: { content: unknown[] }): string =>
 	(result.content[0] as { text: string }).text;
@@ -61,6 +61,12 @@ const byPath: Record<string, object[]> = {
 			share_with: "landlord@example.org",
 			share_with_displayname: "",
 		},
+		{
+			path: "/Work/Docs/Contracts/Lease.pdf",
+			permissions: 4,
+			share_type: 3,
+			url: "https://cloud.example.com/s/drop",
+		},
 	],
 };
 
@@ -94,13 +100,16 @@ const ocs = (endpoint: string, params: Partial<Record<string, string>>) => {
 	return shares;
 };
 
+const tree = [entry("/Contracts/"), entry("/Contracts/Lease.pdf")];
+
 const server = () =>
-	fakeWebdav([], { ocs, root: "Docs", sharing, url: URL_WORK });
+	fakeWebdav(tree, { ocs, root: "Docs", sharing, url: URL_WORK });
 
 describe("list_shares", () => {
 	it("lists a file's shares and those of the folders above it", async () => {
 		const { ocsCalls, webdav } = server();
 		const result = await listShares(webdav, {
+			offset: 0,
 			path: "Contracts/Lease.pdf",
 		});
 		expect(result.isError).toBeFalsy();
@@ -139,6 +148,12 @@ describe("list_shares", () => {
 						type: "email",
 					},
 				},
+				{
+					access: "upload",
+					has_password: false,
+					url: "https://cloud.example.com/s/drop",
+					who: { name: "Anyone with the link", type: "link" },
+				},
 			],
 		});
 		expect(textOf(result)).not.toContain("$2y$");
@@ -154,7 +169,7 @@ describe("list_shares", () => {
 
 	it("lists everything shared inside the folder, and access from above it", async () => {
 		const { webdav } = server();
-		const result = JSON.parse(textOf(await listShares(webdav, {})));
+		const result = JSON.parse(textOf(await listShares(webdav, { offset: 0 })));
 		expect(
 			result.shares.map(
 				(s: { path?: string; via?: string; who: { name: string } }) =>
@@ -166,28 +181,62 @@ describe("list_shares", () => {
 			"/Contracts Sam Example",
 			"/Contracts/Lease.pdf Anyone with the link",
 			"/Contracts/Lease.pdf landlord@example.org",
+			"/Contracts/Lease.pdf Anyone with the link",
 		]);
+		expect(result.total).toBe(6);
+		expect(result.next_offset).toBeUndefined();
 		expect(JSON.stringify(result)).not.toContain("Diary");
 		expect(JSON.stringify(result)).not.toContain("Docsx");
 	});
 
 	it("says when nothing is shared", async () => {
-		const { webdav } = fakeWebdav([], {
+		const { webdav } = fakeWebdav([entry("/Notes/")], {
 			ocs: () => [],
 			sharing,
 		});
 		const result = JSON.parse(
-			textOf(await listShares(webdav, { path: "/Notes" }))
+			textOf(await listShares(webdav, { offset: 0, path: "/Notes" }))
 		);
 		expect(result.shares).toEqual([]);
 		expect(result.note).toContain("Nobody else can open /Notes");
 	});
 
 	it("says a missing item does not exist", async () => {
-		const { webdav } = server();
-		const result = await listShares(webdav, { path: "/Contracts/Nope.pdf" });
+		const { ocsCalls, webdav } = server();
+		const result = await listShares(webdav, {
+			offset: 0,
+			path: "/Contracts/Nope.pdf",
+		});
 		expect(result.isError).toBe(true);
 		expect(textOf(result)).toContain("/Contracts/Nope.pdf does not exist");
+		expect(ocsCalls).toEqual([]);
+	});
+
+	it("pages through many shares", async () => {
+		const many = Array.from({ length: PAGE_SIZE + 3 }, (_, i) => ({
+			path: `/Contracts/${i}.pdf`,
+			permissions: 1,
+			share_type: 0,
+			share_with: "sam",
+		}));
+		const { webdav } = fakeWebdav([], { ocs: () => many, sharing });
+		const first = JSON.parse(textOf(await listShares(webdav, { offset: 0 })));
+		expect(first.shares).toHaveLength(PAGE_SIZE);
+		expect(first.next_offset).toBe(PAGE_SIZE);
+		expect(first.total).toBe(PAGE_SIZE + 3);
+		const second = JSON.parse(
+			textOf(await listShares(webdav, { offset: PAGE_SIZE }))
+		);
+		expect(second.shares).toHaveLength(3);
+		expect(second.next_offset).toBeUndefined();
+	});
+
+	it("says when the server could not be asked whether it shares", async () => {
+		const { ocsCalls, webdav } = fakeWebdav([], { ocs, unanswered: true });
+		const result = await listShares(webdav, { offset: 0 });
+		expect(result.isError).toBe(true);
+		expect(textOf(result)).toContain("Could not ask the server");
+		expect(ocsCalls).toEqual([]);
 	});
 
 	it.each([
@@ -195,7 +244,10 @@ describe("list_shares", () => {
 		["when it is off", { ocs }],
 	])("says sharing is not available %s", async (_, options) => {
 		const { ocsCalls, webdav } = fakeWebdav([], options);
-		const result = await listShares(webdav, { path: "/Contracts" });
+		const result = await listShares(webdav, {
+			offset: 0,
+			path: "/Contracts",
+		});
 		expect(result.isError).toBe(true);
 		expect(textOf(result)).toContain("Sharing is not available here");
 		expect(ocsCalls).toEqual([]);
@@ -203,7 +255,10 @@ describe("list_shares", () => {
 
 	it("refuses a path out of the root before asking the server", async () => {
 		const { ocsCalls, webdav } = server();
-		const result = await listShares(webdav, { path: "/../Private" });
+		const result = await listShares(webdav, {
+			offset: 0,
+			path: "/../Private",
+		});
 		expect(result.isError).toBe(true);
 		expect(ocsCalls).toEqual([]);
 	});

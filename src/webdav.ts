@@ -203,6 +203,11 @@ export interface Capabilities {
 	};
 	/** The server keeps deleted files in a trash the user can restore them from. */
 	trash: boolean;
+	/**
+	 * Set when a Nextcloud or ownCloud server could not be asked (unreachable,
+	 * refused, not JSON): the other fields then say nothing about it.
+	 */
+	unanswered?: true;
 }
 
 export interface Webdav {
@@ -472,7 +477,7 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 				if (answer === undefined) {
 					capabilities = undefined;
 				}
-				return answer ?? { trash: false };
+				return answer ?? { trash: false, unanswered: true };
 			});
 			return capabilities;
 		},

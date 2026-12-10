@@ -268,6 +268,16 @@ describe("capabilitiesUrl", () => {
 		);
 	});
 
+	it("stays at the first remote.php when a folder has that name", () => {
+		expect(
+			urlFor(
+				"https://cloud.example.com/remote.php/dav/files/alex/Team/remote.php/"
+			)
+		).toBe(
+			"https://cloud.example.com/ocs/v2.php/cloud/capabilities?format=json"
+		);
+	});
+
 	it("is undefined for other servers", () => {
 		expect(urlFor("https://dav.example.com/dav/")).toBeUndefined();
 	});

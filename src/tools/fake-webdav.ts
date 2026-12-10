@@ -46,6 +46,8 @@ export function fakeWebdav(
 		sharing?: Capabilities["sharing"];
 		/** Whether the server reports a trash. */
 		trash?: boolean;
+		/** The capabilities lookup failed. */
+		unanswered?: boolean;
 	} = {}
 ) {
 	const all = [entry("/"), ...entries];
@@ -183,6 +185,7 @@ export function fakeWebdav(
 			Promise.resolve({
 				trash: options.trash ?? false,
 				...(options.sharing && { sharing: options.sharing }),
+				...(options.unanswered && { unanswered: true as const }),
 			}),
 		config() {
 			const result = readConfig({
