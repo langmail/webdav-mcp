@@ -413,22 +413,24 @@ describe("search", () => {
 	});
 });
 
-describe("keepsTrash", () => {
+describe("capabilities", () => {
 	const nextcloud = {
 		WEBDAV_PASSWORD: "secret",
 		WEBDAV_URL: "https://cloud.example.com/remote.php/dav/files/alex/",
 		WEBDAV_USERNAME: "alex",
 	};
-	const capabilities = (undelete: boolean) =>
+	const capabilities = (undelete: boolean, versioning = false) =>
 		Response.json({
-			ocs: { data: { capabilities: { files: { undelete } } } },
+			ocs: { data: { capabilities: { files: { undelete, versioning } } } },
 		});
+	const none = { undelete: false, versioning: false };
 
 	it("asks Nextcloud's capabilities once, with the password and no redirects", async () => {
-		const { calls, fetchImpl } = stubFetch(capabilities(true));
+		const { calls, fetchImpl } = stubFetch(capabilities(true, true));
 		const webdav = createWebdav(nextcloud, fetchImpl);
-		expect(await webdav.keepsTrash()).toBe(true);
-		expect(await webdav.keepsTrash()).toBe(true);
+		const both = { undelete: true, versioning: true };
+		expect(await webdav.capabilities()).toEqual(both);
+		expect(await webdav.capabilities()).toEqual(both);
 		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
 			"GET https://cloud.example.com/ocs/v2.php/cloud/capabilities?format=json",
 		]);
@@ -437,31 +439,154 @@ describe("keepsTrash", () => {
 		expect(calls[0]?.headers.get("ocs-apirequest")).toBe("true");
 	});
 
-	it("is false when the trash app is off or the answer is not one", async () => {
+	it("says no trash when the trash app is off or the answer is not one", async () => {
 		const off = stubFetch(capabilities(false));
-		expect(await createWebdav(nextcloud, off.fetchImpl).keepsTrash()).toBe(
-			false
+		expect(await createWebdav(nextcloud, off.fetchImpl).capabilities()).toEqual(
+			none
 		);
-		// A failed request is not kept: the next delete asks again.
+		// A failed request is not kept: the next call asks again.
 		const broken = stubFetch(
 			new Response("<html>", { status: 500 }),
 			capabilities(true)
 		);
 		const flaky = createWebdav(nextcloud, broken.fetchImpl);
-		expect(await flaky.keepsTrash()).toBe(false);
-		expect(await flaky.keepsTrash()).toBe(true);
+		expect(await flaky.capabilities()).toEqual(none);
+		expect((await flaky.capabilities()).undelete).toBe(true);
 		const moved = stubFetch(
 			Response.redirect("https://evil.example/caps", 302)
 		);
-		expect(await createWebdav(nextcloud, moved.fetchImpl).keepsTrash()).toBe(
-			false
-		);
+		expect(
+			await createWebdav(nextcloud, moved.fetchImpl).capabilities()
+		).toEqual(none);
 		expect(moved.calls).toHaveLength(1);
 	});
 
-	it("is false without asking on other servers", async () => {
+	it("says nothing is kept, without asking, on other servers", async () => {
 		const { calls, fetchImpl } = stubFetch();
-		expect(await createWebdav(env, fetchImpl).keepsTrash()).toBe(false);
+		expect(await createWebdav(env, fetchImpl).capabilities()).toEqual(none);
 		expect(calls).toEqual([]);
+	});
+});
+
+describe("listTrash", () => {
+	const nextcloud = (url: string, root?: string) => ({
+		WEBDAV_PASSWORD: "secret",
+		WEBDAV_ROOT: root,
+		WEBDAV_URL: url,
+		WEBDAV_USERNAME: "alex",
+	});
+	const trashOn = () =>
+		Response.json({
+			ocs: { data: { capabilities: { files: { undelete: true } } } },
+		});
+	const item = (href: string, props: string) =>
+		`<d:response><d:href>${href}</d:href><d:propstat><d:prop>${props}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
+	const trash = `<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
+${item("/remote.php/dav/trashbin/alex/trash/", "<d:resourcetype><d:collection/></d:resourcetype>")}
+${item("/remote.php/dav/trashbin/alex/trash/Old.d1796900000/", "<d:resourcetype><d:collection/></d:resourcetype><oc:size>2048</oc:size><nc:trashbin-filename>Old</nc:trashbin-filename><nc:trashbin-original-location>Work/Old</nc:trashbin-original-location><nc:trashbin-deletion-time>1796900000</nc:trashbin-deletion-time>")}
+${item("/remote.php/dav/trashbin/alex/trash/a%20%26%20b.txt.d1796920923", "<d:resourcetype/><d:getcontentlength>3</d:getcontentlength><d:getcontenttype>text/plain</d:getcontenttype><nc:trashbin-filename>a &amp; b.txt</nc:trashbin-filename><nc:trashbin-original-location>Work/Notes/a &amp; b.txt</nc:trashbin-original-location><nc:trashbin-deletion-time>1796920923</nc:trashbin-deletion-time>")}
+${item("/remote.php/dav/trashbin/alex/trash/private.txt.d1796920000", "<d:resourcetype/><d:getcontentlength>5</d:getcontentlength><nc:trashbin-filename>private.txt</nc:trashbin-filename><nc:trashbin-original-location>Private/private.txt</nc:trashbin-original-location><nc:trashbin-deletion-time>1796920000</nc:trashbin-deletion-time>")}
+${item("/remote.php/dav/trashbin/bob/trash/x.txt.d1", "<nc:trashbin-original-location>Work/x.txt</nc:trashbin-original-location>")}
+</d:multistatus>`;
+
+	it("lists the trash with one PROPFIND above the root, keeping only what was under it", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			trashOn(),
+			new Response(trash, { status: 207 })
+		);
+		const webdav = createWebdav(
+			nextcloud("https://cloud.example.com/remote.php/dav/files/alex/Work/"),
+			fetchImpl
+		);
+		expect(await webdav.listTrash()).toEqual({
+			entries: [
+				{
+					deleted: "2026-12-10T10:53:20.000Z",
+					isFolder: true,
+					name: "Old",
+					path: "/Old",
+					size: 2048,
+				},
+				{
+					contentType: "text/plain",
+					deleted: "2026-12-10T16:42:03.000Z",
+					isFolder: false,
+					name: "a & b.txt",
+					path: "/Notes/a & b.txt",
+					size: 3,
+				},
+			],
+			status: "ok",
+		});
+		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+			"GET https://cloud.example.com/ocs/v2.php/cloud/capabilities?format=json",
+			"PROPFIND https://cloud.example.com/remote.php/dav/trashbin/alex/trash/",
+		]);
+		expect(calls[1]?.redirect).toBe("manual");
+		expect(calls[1]?.headers.get("depth")).toBe("1");
+		expect(calls[1]?.headers.get("authorization")).toContain("Basic ");
+	});
+
+	it("leaves out what was outside WEBDAV_ROOT", async () => {
+		const { fetchImpl } = stubFetch(
+			trashOn(),
+			new Response(trash, { status: 207 })
+		);
+		const webdav = createWebdav(
+			nextcloud(
+				"https://cloud.example.com/remote.php/dav/files/alex/",
+				"Work/Notes"
+			),
+			fetchImpl
+		);
+		const listed = await webdav.listTrash();
+		expect(listed.status === "ok" && listed.entries.map((e) => e.path)).toEqual(
+			["/a & b.txt"]
+		);
+	});
+
+	it("does not follow a redirect from the trash", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			trashOn(),
+			Response.redirect("https://evil.example/trash", 307)
+		);
+		const webdav = createWebdav(
+			nextcloud("https://cloud.example.com/remote.php/dav/files/alex/"),
+			fetchImpl
+		);
+		await expect(webdav.listTrash()).rejects.toThrow("HTTP 307");
+		expect(calls).toHaveLength(2);
+	});
+
+	it("says there is no trash, without listing, when the server keeps none", async () => {
+		const off = stubFetch(
+			Response.json({
+				ocs: { data: { capabilities: { files: { undelete: false } } } },
+			})
+		);
+		expect(
+			await createWebdav(
+				nextcloud("https://cloud.example.com/remote.php/dav/files/alex/"),
+				off.fetchImpl
+			).listTrash()
+		).toEqual({ status: "no_trash" });
+		expect(off.calls).toHaveLength(1);
+		const other = stubFetch();
+		expect(await createWebdav(env, other.fetchImpl).listTrash()).toEqual({
+			status: "no_trash",
+		});
+		expect(other.calls).toEqual([]);
+	});
+
+	it("says the trash cannot be reached through a remote.php/webdav/ URL", async () => {
+		const { calls, fetchImpl } = stubFetch(trashOn());
+		expect(
+			await createWebdav(
+				nextcloud("https://cloud.example.com/remote.php/webdav/"),
+				fetchImpl
+			).listTrash()
+		).toEqual({ status: "unreachable" });
+		expect(calls).toHaveLength(1);
 	});
 });

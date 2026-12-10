@@ -40,6 +40,10 @@ const SECTIONS: readonly Section[] = [
 		text: "To change a file, read it with read_file and pass its ETag to replace_file with the whole new content: it refuses, writing nothing, when someone changed the file since. To delete files, pass every path to delete_files in one call, and tell the user what it says: whether the server keeps them in a trash or they are gone for good.",
 		tools: ["replace_file", "delete_files", "read_file"],
 	},
+	{
+		text: "To find a file the user deleted, use list_deleted_files: it lists what is in the server's trash, with where each item was and when it was deleted, or says the server keeps no trash.",
+		tools: ["list_deleted_files"],
+	},
 ];
 
 const SAFETY =

@@ -49,3 +49,12 @@ Unless the user named the exact files, look first, then list what you would
 delete and ask before deleting. "Tidy up Downloads" or "get rid of the
 drafts" says what to look at, not which files go. Leave anything you are
 unsure about for them to decide.
+
+## Bringing files back
+
+<!-- tools: list_deleted_files -->
+
+When the user misses a file, look for it where it should be first; if it is
+not there, look in the trash with list_deleted_files and tell them where it
+was and when it was deleted. Say plainly when the server keeps no trash:
+then only a backup kept elsewhere has it.

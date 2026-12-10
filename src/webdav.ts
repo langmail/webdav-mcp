@@ -9,11 +9,14 @@ import { XMLParser } from "fast-xml-parser";
 import type { ConfigResult, WebdavConfig } from "./config.js";
 import { readConfig } from "./config.js";
 import {
+	accountPathToPath,
 	capabilitiesUrl,
 	hrefToPath,
+	isInTrash,
 	isUnderRoot,
 	resolvePath,
 	searchArbiterCandidates,
+	trashUrl,
 } from "./paths.js";
 
 /** At most this many same-origin redirects are followed per request. */
@@ -33,6 +36,37 @@ export interface Entry {
 	/** Bytes, from getcontentlength; folders usually have none. */
 	size?: number | undefined;
 }
+
+/** What a Nextcloud server says it keeps of files the user changed or deleted. */
+interface Capabilities {
+	/** Deleted files go to a trash the user can restore them from. */
+	undelete: boolean;
+	/** Earlier versions of a file are kept. */
+	versioning: boolean;
+}
+
+/** An item in the server's trash. */
+export interface DeletedEntry {
+	contentType?: string | undefined;
+	/** ISO 8601 (UTC), when it was deleted. */
+	deleted?: string | undefined;
+	isFolder: boolean;
+	/** Its name before it was deleted. */
+	name: string;
+	/** Where it was, as an agent's path under the root. */
+	path: string;
+	/** Bytes; for a folder, everything in it. */
+	size?: number | undefined;
+}
+
+/**
+ * The server's trash: its items under the root, or why it cannot be listed.
+ * `no_trash` is a server that keeps none; `unreachable` one that does, on a
+ * WEBDAV_URL that does not name the account (`remote.php/webdav/`).
+ */
+type Trash =
+	| { entries: DeletedEntry[]; status: "ok" }
+	| { status: "no_trash" | "unreachable" };
 
 /** A failed request, with a message written for the agent. */
 export class WebdavError extends Error {
@@ -160,6 +194,43 @@ function parseMultistatus(config: WebdavConfig, xml: string): Entry[] {
 const PROPS =
 	"<d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><d:getetag/></d:prop>";
 
+const TRASH_BODY = `<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:prop><d:resourcetype/><d:getcontentlength/><d:getcontenttype/><oc:size/><nc:trashbin-filename/><nc:trashbin-original-location/><nc:trashbin-deletion-time/></d:prop></d:propfind>`;
+
+/** The deleted items in a trash PROPFIND body that were under the root. */
+function parseTrash(config: WebdavConfig, trash: URL, xml: string) {
+	const doc = parser.parse(xml) as Xml;
+	const responses =
+		((doc.multistatus as Xml | undefined)?.response as Xml[] | undefined) ?? [];
+	const entries: DeletedEntry[] = [];
+	for (const response of responses) {
+		const href = text(response.href);
+		if (!(href && isInTrash(trash, href))) {
+			continue;
+		}
+		const props = okProps(response);
+		const location = text(props["trashbin-original-location"]);
+		const path = location && accountPathToPath(config, location);
+		if (!path || path === "/") {
+			continue;
+		}
+		const entry = toEntry(path, props);
+		const size = Number(text(props.getcontentlength) ?? text(props.size));
+		const seconds = Number(text(props["trashbin-deletion-time"]));
+		entries.push({
+			contentType: entry.contentType,
+			deleted: Number.isFinite(seconds)
+				? new Date(seconds * 1000).toISOString()
+				: undefined,
+			isFolder: entry.isFolder,
+			name: text(props["trashbin-filename"]) ?? entry.name,
+			path,
+			size: Number.isFinite(size) ? size : undefined,
+		});
+	}
+	return entries;
+}
+
 const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:">${PROPS}</d:propfind>`;
 
@@ -193,11 +264,16 @@ export const escapeXml = (value: string): string =>
 
 export interface Webdav {
 	/**
-	 * Whether the server keeps deleted files in a trash the user can restore
-	 * them from: true when a Nextcloud or ownCloud server says so (asked once),
+	 * Whether the server keeps deleted files in a trash and earlier versions
+	 * of files: what a Nextcloud or ownCloud server says (asked once), all
 	 * false for any other server or when it cannot be asked.
 	 */
-	keepsTrash: () => Promise<boolean>;
+	capabilities: () => Promise<Capabilities>;
+	/**
+	 * The items in Nextcloud's trash that were under the root, or why there
+	 * are none to list. Throws a WebdavError when the trash cannot be read.
+	 */
+	listTrash: () => Promise<Trash>;
 	/**
 	 * The entries at `path`: the item itself with depth 0, the folder and what
 	 * is directly in it with depth 1. Never deeper.
@@ -384,14 +460,49 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 		return candidates[offers.indexOf(true)];
 	};
 
+	/**
+	 * PROPFIND Depth 1 of Nextcloud's trash, which sits above the root
+	 * (trashUrl), so a redirect is never followed.
+	 */
+	const toTrash = async (url: URL): Promise<Response> => {
+		const config = configOrThrow();
+		let response: Response;
+		try {
+			response = await fetchImpl(url, {
+				body: TRASH_BODY,
+				headers: {
+					Authorization: basicAuth(config),
+					"Content-Type": "application/xml; charset=utf-8",
+					Depth: "1",
+				},
+				method: "PROPFIND",
+				redirect: "manual",
+			});
+		} catch (error) {
+			throw new WebdavError(
+				`Could not reach the WebDAV server at ${config.baseUrl.origin}: ${(error as Error).message}. Nothing was read or changed. Check WEBDAV_URL and that the server is running.`,
+				undefined,
+				{ cause: error }
+			);
+		}
+		if (!response.ok) {
+			throw new WebdavError(
+				`The WebDAV server answered the request for its trash with HTTP ${response.status}. Nothing was changed.`,
+				response.status
+			);
+		}
+		return response;
+	};
+
 	// Asked once per process, like the arbiter; asked again after a failed
 	// request (undefined), so a passing network error is not kept.
-	let trash: Promise<boolean> | undefined;
-	const askTrash = async (): Promise<boolean | undefined> => {
+	let capabilities: Promise<Capabilities> | undefined;
+	const NONE: Capabilities = { undelete: false, versioning: false };
+	const askCapabilities = async (): Promise<Capabilities | undefined> => {
 		const config = configOrThrow();
 		const url = capabilitiesUrl(config);
 		if (!url) {
-			return false;
+			return NONE;
 		}
 		try {
 			const response = await fetchImpl(url, {
@@ -405,27 +516,55 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 			});
 			if (!response.ok) {
 				return response.status >= 300 && response.status < 400
-					? false
+					? NONE
 					: undefined;
 			}
 			const body = (await response.json()) as {
-				ocs?: { data?: { capabilities?: { files?: { undelete?: unknown } } } };
+				ocs?: {
+					data?: {
+						capabilities?: {
+							files?: { undelete?: unknown; versioning?: unknown };
+						};
+					};
+				};
 			};
-			return body.ocs?.data?.capabilities?.files?.undelete === true;
+			const files = body.ocs?.data?.capabilities?.files;
+			return {
+				undelete: files?.undelete === true,
+				versioning: files?.versioning === true,
+			};
 		} catch {
 			// Unreachable or not JSON: undefined, so the next call asks again.
 		}
 	};
 
+	const getCapabilities = (): Promise<Capabilities> => {
+		capabilities ??= askCapabilities().then((answer) => {
+			if (answer === undefined) {
+				capabilities = undefined;
+			}
+			return answer ?? NONE;
+		});
+		return capabilities;
+	};
+
 	return {
-		keepsTrash() {
-			trash ??= askTrash().then((answer) => {
-				if (answer === undefined) {
-					trash = undefined;
-				}
-				return answer ?? false;
-			});
-			return trash;
+		capabilities: getCapabilities,
+		async listTrash() {
+			const config = configOrThrow();
+			const { undelete } = await getCapabilities();
+			if (!undelete) {
+				return { status: "no_trash" };
+			}
+			const url = trashUrl(config);
+			if (!url) {
+				return { status: "unreachable" };
+			}
+			const response = await toTrash(url);
+			return {
+				entries: parseTrash(config, url, await response.text()),
+				status: "ok",
+			};
 		},
 		async search(query) {
 			const config = configOrThrow();

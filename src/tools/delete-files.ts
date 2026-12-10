@@ -76,7 +76,7 @@ async function deleteOne(webdav: Webdav, raw: string): Promise<Deletion> {
 }
 
 const TRASH =
-	"The server keeps deleted files in its trash: the user can restore them from the trash in the server's web interface until it is emptied.";
+	"The server keeps deleted files in its trash: list_deleted_files finds them there, and the user can restore them from the trash in the server's web interface until it is emptied.";
 const PERMANENT =
 	"The server does not report a trash, so the deleted files are gone for good: they can be restored only from a backup the user keeps elsewhere.";
 
@@ -92,7 +92,7 @@ export async function deleteFiles(
 		if (!counts.deleted) {
 			return jsonResult({ counts, results });
 		}
-		const trash = await webdav.keepsTrash();
+		const trash = (await webdav.capabilities()).undelete;
 		return jsonResult({
 			counts,
 			deleted_to: trash ? "trash" : "permanently_deleted",
