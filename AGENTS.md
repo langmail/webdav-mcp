@@ -36,6 +36,10 @@ follows.
 - `src/instructions.ts`: the server instructions, naming only the
   registered tools.
 - `scripts/smoke.ts`: the smoke test against a real WebDAV server.
+- `scripts/smoke-server.sh`: starts one of the smoke test's servers (rclone,
+  Nextcloud, Stalwart or Apache) and prints the `WEBDAV_*` settings for it.
+- `scripts/smoke-servers/`: config files the script mounts into a server,
+  today Apache's.
 - `scripts/gen-tool-docs.ts`: writes the README's Tools section from the
   server's tool list.
 - Tests sit next to the module they test (`*.test.ts`).
@@ -49,10 +53,10 @@ What `WORKFLOW.md` and the shared skills need to know about this repository.
 - **Scope:** Until the first release, nothing is published, so tools, inputs, outputs and settings change freely. From the first release on it is a published npm package: a change to a tool's name, inputs or outputs, or to a setting, that a user notices is a breaking change and gets a `BREAKING CHANGE:` footer; semantic-release ignores a `!` after the type. Inside the code, break internal APIs freely and delete old code. Plans cover the happy path and leave out unlikely edge cases and race conditions.
 - **Plan:** Nothing beyond `WORKFLOW.md`.
 - **Dev stack:** `npm run dev:webdav` serves `./.webdav` over WebDAV on `127.0.0.1:8080` with user and password `dev` (needs `rclone`; a folder made directly in `./.webdav` shows up only after rclone's five-minute directory cache, so create folders over WebDAV). Copy `.env.example` to `.env`, which points at it, then `npm run dev` runs the server in watch mode. Restart either by stopping and starting its command.
-- **Verify:** `npm run validate` (Biome, tests, Knip, the generated tool docs in `README.md`, build), then `npm run smoke` against the WebDAV server in `.env` (the dev stack's, when nothing else is configured). CI (`.github/workflows/ci.yml`) runs both, the smoke test against `rclone serve webdav`.
+- **Verify:** `npm run validate` (Biome, tests, Knip, the generated tool docs in `README.md`, build), then `npm run smoke` against the WebDAV server in `.env` (the dev stack's, when nothing else is configured). CI (`.github/workflows/ci.yml`) runs both, the smoke test against rclone, Nextcloud, Stalwart and Apache, each started by `scripts/smoke-server.sh`.
 - **Ship:** Nothing beyond the code: `npm run docs` regenerates the tool docs in `README.md`, and a new or changed setting goes into `server.json` and the README's Configuration too.
 - **Release:** A merge to `main` runs semantic-release (the `release` job in `.github/workflows/ci.yml`, after every other job passes), which computes the version from the commit messages: `feat` releases a minor version, `fix` and `perf` a patch, a breaking change a major one, and `docs`, `test`, `chore`, `style`, `refactor` and `ci` nothing. It publishes the npm package with provenance, then the MCP Registry entry from `server.json` with that version, writes `CHANGELOG.md` and creates the GitHub release. Nobody acts, except that a breaking change publishes a major version, so its PR's Deploy section lists `- [ ] before merge: the maintainer approves the major release`.
-- **Dependencies:** `npm outdated` lists outdated packages, and Tech Stack lists the stack. Dependabot opens the npm minor and patch updates weekly as one group (`.github/dependabot.yml`); majors are the `upgrade-dependency` skill's. The Node version CI runs moves in one PR: every `node-version:` in `.github/workflows/ci.yml`. `.npmrc` pins new dependencies to exact versions and skips versions younger than two days. Nothing is left out.
+- **Dependencies:** `npm outdated` lists outdated packages, and Tech Stack lists the stack. Dependabot opens the npm minor and patch updates weekly as one group (`.github/dependabot.yml`); majors are the `upgrade-dependency` skill's. The Node version CI runs moves in one PR: every `node-version:` in `.github/workflows/ci.yml`. `.npmrc` pins new dependencies to exact versions and skips versions younger than two days. The server images pinned in `scripts/smoke-server.sh` (`NEXTCLOUD_IMAGE`, `STALWART_IMAGE`, `HTTPD_IMAGE`) are the `upgrade-dependency` skill's, since Dependabot does not read a shell script. Nothing else is left out.
 
 ## Workflow
 
