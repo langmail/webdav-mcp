@@ -1,5 +1,6 @@
 // save_file: saves a new file, from text the agent wrote or from a file on
-// this computer, without ever replacing one that is there.
+// this computer, without ever replacing one that is there. Over HTTP, where
+// this computer is not the user's, it takes only text.
 
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -18,6 +19,18 @@ import {
 import { NOT_ONE_SOURCE, sourceOf } from "./upload.js";
 
 const DESCRIPTION = `Save a new file in the user's WebDAV files: text you wrote (a report, notes, a summary, CSV or Markdown) or a file from this computer. Use it for "save these notes as Notes/2026-12-07.md" or "put ~/Desktop/scan.pdf in my Receipts folder". Pass the path to save to and exactly one of text or localFile; a local file put in a folder keeps its name, and it is sent straight from disk, so its bytes never pass through the conversation. It never replaces anything: if a file or folder already has that path it refuses and nothing changes (to replace a file, use replace_file if it is in your tool list, or save under another name), and if the folder to save into is missing it refuses too, and you can create it with create_folder and save again. Returns the saved file's path, kind, size, modified time and ETag. To copy a file from the WebDAV server to this computer, use download_file instead.`;
+
+/** The description over HTTP, which knows nothing of local files. */
+const TEXT_DESCRIPTION = `Save a new file in the user's WebDAV files from text you wrote: a report, notes, a summary, CSV or Markdown. Use it for "save these notes as Notes/2026-12-07.md". Pass the path to save to and the text. It never replaces anything: if a file or folder already has that path it refuses and nothing changes (to replace a file, use replace_file if it is in your tool list, or save under another name), and if the folder to save into is missing it refuses too, and you can create it with create_folder and save again. Returns the saved file's path, kind, size, modified time and ETag.`;
+
+const textSchema = z.object({
+	path: z
+		.string()
+		.describe(
+			'Where to save the file in the WebDAV files, with its name, such as "/Notes/2026-12-07.md". Call save_file straight away: if the folder is missing, it says so and saves nothing.'
+		),
+	text: z.string().describe("The file's content, saved as UTF-8 text."),
+});
 
 const inputSchema = z.object({
 	localFile: z
@@ -102,7 +115,25 @@ export async function saveFile(
 	}
 }
 
-export function registerSaveFile(server: McpServer, webdav: Webdav): void {
+/** Registers save_file; without `localFiles` (over HTTP) it takes only text. */
+export function registerSaveFile(
+	server: McpServer,
+	webdav: Webdav,
+	localFiles: boolean
+): void {
+	if (!localFiles) {
+		server.registerTool(
+			"save_file",
+			{
+				annotations: ADDS,
+				description: TEXT_DESCRIPTION,
+				inputSchema: textSchema,
+				title: "Save file",
+			},
+			(args) => saveFile(webdav, args)
+		);
+		return;
+	}
 	server.registerTool(
 		"save_file",
 		{

@@ -25,3 +25,12 @@ describe("buildInstructions", () => {
 		);
 	});
 });
+
+describe("buildInstructions over HTTP", () => {
+	it("says nothing of this computer's files", () => {
+		const tools = new Set([...ALL_TOOLS].filter((t) => t !== "download_file"));
+		const text = buildInstructions(tools, false);
+		expect(text).toContain("save_file");
+		expect(text).not.toContain("this computer");
+	});
+});

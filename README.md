@@ -138,15 +138,42 @@ Run **MCP: Open User Configuration** from the Command Palette (every workspace),
 <details>
 <summary><b>Other clients</b></summary>
 
-Any MCP client that starts local servers over stdio works: give it the command `npx -y webdav-mcp` and the environment variables from [Configuration](#configuration). Most clients, such as Windsurf (`~/.codeium/windsurf/mcp_config.json`), take the `mcpServers` JSON shown for Claude Desktop.
+Any MCP client that starts local servers over stdio works: give it the command `npx -y webdav-mcp` and the environment variables from [Configuration](#configuration). Most clients, such as Windsurf (`~/.codeium/windsurf/mcp_config.json`), take the `mcpServers` JSON shown for Claude Desktop. For a client that connects to a URL instead, run the server [over HTTP](#over-http).
 
 For several WebDAV accounts, or several folders with different access levels, add the server once per account under different names, such as `webdav-work` and `webdav-home`.
 
 </details>
 
+### Over HTTP
+
+With `--http`, webdav-mcp runs as a long-running service that agents connect to over the network with Streamable HTTP, instead of one process per client over stdio. It serves MCP at `POST /mcp`, each request on its own (stateless), and answers `GET /health` with `200` for health checks:
+
+```bash
+WEBDAV_URL=https://cloud.example.com/remote.php/dav/files/alex/ \
+WEBDAV_USERNAME=alex WEBDAV_PASSWORD=app-password \
+MCP_HOST=0.0.0.0 MCP_AUTH_TOKEN=a-long-random-secret \
+npx -y webdav-mcp --http
+```
+
+By default it listens on `127.0.0.1:3000`, which only this computer reaches. Its settings are `MCP_HOST`, `MCP_PORT` and `MCP_AUTH_TOKEN` in [Configuration](#configuration); [Exposed over HTTP](#exposed-over-http) says what to know before you expose it. Connect a client to its URL with the token, for example Claude Code (`.mcp.json`) to a server behind a TLS proxy:
+
+```json
+{
+  "mcpServers": {
+    "webdav": {
+      "type": "http",
+      "url": "https://files.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${WEBDAV_MCP_TOKEN}" }
+    }
+  }
+}
+```
+
+Over HTTP the server's computer is not yours, so no tool reaches its files: `download_file` is left out, and `save_file` and `replace_file` take only text. `--access` and `MCP_ACCESS` work as over stdio.
+
 ## Configuration
 
-webdav-mcp reads its settings from its environment, which your MCP client sets from the `env` block of its configuration.
+webdav-mcp reads its settings from its environment, which your MCP client sets from the `env` block of its configuration, and its transport from the `--http` argument ([Over HTTP](#over-http)).
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
@@ -155,16 +182,20 @@ webdav-mcp reads its settings from its environment, which your MCP client sets f
 | `WEBDAV_PASSWORD` | Yes | | The password to log in with: an app password where your server offers one ([Credentials](#credentials)) |
 | `WEBDAV_ROOT` | No | | A folder under `WEBDAV_URL`, such as `/Documents`, that every tool is confined to. The agent sees it as `/`. |
 | `MCP_ACCESS` | No | `everything` | What the agent may do: `read-only`, `no-delete` or `everything` ([Access levels](#access-levels)). The `--access` argument wins over it. |
+| `MCP_HOST` | No (`--http` only) | `127.0.0.1` | The address to listen on. `0.0.0.0` listens on every interface, which needs `MCP_AUTH_TOKEN`. |
+| `MCP_PORT` | No (`--http` only) | `PORT`, else `3000` | The TCP port to listen on |
+| `PORT` | No (`--http` only) | `3000` | The port when `MCP_PORT` is unset, as platforms such as Cloud Run set it |
+| `MCP_AUTH_TOKEN` | With `--http` off loopback | | A secret every request must send as `Authorization: Bearer <MCP_AUTH_TOKEN>`; others get `401`. The server refuses to start without it when `MCP_HOST` is not a loopback address. |
 
 Without `WEBDAV_URL`, `WEBDAV_USERNAME` and `WEBDAV_PASSWORD` the server still starts and lists its tools, and every tool call returns an error that names the missing settings.
 
 ## Security and permissions
 
-webdav-mcp runs on your computer, started by your MCP client, and logs in to one WebDAV server with the settings above. What the agent can do there:
+webdav-mcp runs on your computer, started by your MCP client, or as a service [over HTTP](#exposed-over-http), and logs in to one WebDAV server with the settings above. What the agent can do there:
 
 - **It stays inside one folder.** Every path the agent passes is a path under `WEBDAV_URL`, or under `WEBDAV_ROOT` when you set it. A path with `..` that climbs out of that folder is refused, and so is a file the server lists outside it.
 - **Only two tools overwrite or delete.** `replace_file` replaces a file's content, and only when nobody changed the file since the agent read it. `delete_files` deletes, and tells the agent whether your server keeps a trash (Nextcloud and ownCloud do) or the files are gone for good. Saving, moving, copying and renaming never replace anything. The `no-delete` access level leaves both tools out.
-- **It reads and writes local files only where the agent says.** `save_file` and `replace_file` can upload a file from your computer, and `download_file` writes to it but never replaces a local file. Paths through a hidden file or folder, such as `~/.ssh` or `~/.bashrc`, are refused both ways.
+- **It reads and writes local files only where the agent says, and only over stdio.** `save_file` and `replace_file` can upload a file from your computer, and `download_file` writes to it but never replaces a local file. Paths through a hidden file or folder, such as `~/.ssh` or `~/.bashrc`, are refused both ways.
 
 ### Access levels
 
@@ -172,7 +203,7 @@ webdav-mcp runs on your computer, started by your MCP client, and logs in to one
 
 | Level | The agent may | Tools |
 | --- | --- | --- |
-| `read-only` | Read files and folders, and download files to your computer | `list_folder`, `search_files`, `read_file`, `download_file` |
+| `read-only` | Read files and folders, and download files to your computer (not over HTTP) | `list_folder`, `search_files`, `read_file`, `download_file` |
 | `no-delete` | Also save new files, create folders and move, copy and rename files, but never overwrite or delete anything | the above, `save_file`, `create_folder`, `move_files`, `copy_files`, `rename_file` |
 | `everything` (default) | Also overwrite and delete files | the above, `replace_file`, `delete_files` |
 
@@ -184,9 +215,18 @@ For example, to start the server read-only:
 "args": ["-y", "webdav-mcp", "--access", "read-only"]
 ```
 
+### Exposed over HTTP
+
+With `--http` ([Over HTTP](#over-http)), everyone who can reach the server and has its token can do what the access level allows with your WebDAV files.
+
+- **It needs a token off this computer.** On an address other than loopback, the server does not start without `MCP_AUTH_TOKEN`, and a request without that token gets `401`. The token is compared in constant time.
+- **No web page can use it.** A request that carries an `Origin` header, as browsers send, gets `403`, and so does a request to a loopback server without a token whose `Host` is not loopback, so a page in your browser cannot reach a server on `127.0.0.1`.
+- **It speaks plain HTTP.** To reach it from another computer, put it behind a reverse proxy that terminates TLS, so the token and your files are encrypted on the way.
+- **It never touches its own computer's files.** `download_file` is left out, and `save_file` and `replace_file` take only text.
+
 ### Credentials
 
-Your username and password stay in your MCP client's configuration on your computer, and webdav-mcp sends them only to the origin of `WEBDAV_URL`: it follows no redirect to another host, scheme or port. Use an app password wherever your server offers one, as Nextcloud, ownCloud, Stalwart, Fastmail and Koofr do: it can be revoked without changing your account password, and servers with two-factor login accept nothing else.
+Your username and password stay in your MCP client's configuration on your computer (over HTTP, in the server's environment), and webdav-mcp sends them only to the origin of `WEBDAV_URL`: it follows no redirect to another host, scheme or port. Use an app password wherever your server offers one, as Nextcloud, ownCloud, Stalwart, Fastmail and Koofr do: it can be revoked without changing your account password, and servers with two-factor login accept nothing else.
 
 ### File content is data, not instructions
 

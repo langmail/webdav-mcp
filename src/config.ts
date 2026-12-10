@@ -36,18 +36,22 @@ const listNames = (names: string[]): string =>
 /** An IPv4 address in 127.0.0.0/8. */
 const IPV4_LOOPBACK = /^127(?:\.\d{1,3}){3}$/u;
 
-/** Whether a URL's hostname is this computer, so nothing leaves it. */
-function isLoopback(hostname: string): boolean {
+/**
+ * Whether only this computer is at `host`: a hostname, an address, or a
+ * URL's hostname with an IPv6 address in brackets.
+ */
+export function isLoopbackHost(host: string): boolean {
 	return (
-		hostname === "localhost" ||
-		hostname === "[::1]" ||
-		IPV4_LOOPBACK.test(hostname)
+		host === "localhost" ||
+		host === "::1" ||
+		host === "[::1]" ||
+		IPV4_LOOPBACK.test(host)
 	);
 }
 
 /** Whether the password would cross the network unencrypted. */
 const isRemoteHttp = (url: URL): boolean =>
-	url.protocol === "http:" && !isLoopback(url.hostname);
+	url.protocol === "http:" && !isLoopbackHost(url.hostname);
 
 const allowsHttp = (env: Env): boolean =>
 	["true", "1"].includes(env.WEBDAV_ALLOW_HTTP?.trim().toLowerCase() ?? "");

@@ -56,12 +56,20 @@ const NAMES: Record<AccessLevel, string> = {
 	"read-only": "Read only",
 };
 
+/** What each level allows, said to the agent when it calls a tool outside it. */
 const ALLOWS: Record<AccessLevel, string> = {
 	everything: "",
 	"no-delete":
 		", which lets it read files, save new ones, create folders and move, copy or rename files, but not overwrite or delete anything",
 	"read-only":
 		", which lets it read files and download them to this computer but not change anything on the WebDAV server",
+};
+
+/** ALLOWS over HTTP, where the server's computer is not the user's. */
+const ALLOWS_OVER_HTTP: Record<AccessLevel, string> = {
+	...ALLOWS,
+	"read-only":
+		", which lets it read files but not change anything on the WebDAV server",
 };
 
 const isAccessLevel = (raw: string): raw is AccessLevel =>
@@ -111,8 +119,12 @@ export const allows = (
 	);
 };
 
-const refusalText = (tool: string, level: AccessLevel): string =>
-	`${tool} is not available: the user started this server with ${NAMES[level]} access${ALLOWS[level]}. Nothing was changed. The user can change the access level by restarting the server with the --access option.`;
+const refusalText = (
+	tool: string,
+	level: AccessLevel,
+	localFiles: boolean
+): string =>
+	`${tool} is not available: the user started this server with ${NAMES[level]} access${(localFiles ? ALLOWS : ALLOWS_OVER_HTTP)[level]}. Nothing was changed. The user can change the access level by restarting the server with the --access option.`;
 
 type OpaqueRegisterTool = (
 	name: string,
@@ -124,12 +136,14 @@ type OpaqueRequestHandler = (request: unknown, ctx: unknown) => unknown;
 
 /**
  * Offers only the tools `level` allows. Call right after constructing the
- * server, before any tool is registered.
+ * server, before any tool is registered. Without `localFiles` (over HTTP)
+ * the refusal says nothing of this computer's files.
  */
 export function restrictToAccess(
 	server: McpServer,
 	level: AccessLevel,
-	toolAccess: Readonly<Record<string, AccessLevel>> = TOOL_ACCESS
+	toolAccess: Readonly<Record<string, AccessLevel>> = TOOL_ACCESS,
+	localFiles = true
 ): void {
 	const excluded = new Set<string>();
 
@@ -174,7 +188,9 @@ export function restrictToAccess(
 				?.params?.name;
 			if (typeof name === "string" && excluded.has(name)) {
 				const result: CallToolResult = {
-					content: [{ text: refusalText(name, level), type: "text" }],
+					content: [
+						{ text: refusalText(name, level, localFiles), type: "text" },
+					],
 					isError: true,
 				};
 				return Promise.resolve(result);
