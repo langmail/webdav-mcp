@@ -12,7 +12,13 @@ const HEADING = /^## .*/gmu;
 const FINDING = "## Finding the file the user means";
 const SAVING = "## Saving where the user would";
 const SECTIONS_AT: Record<AccessLevel, string[]> = {
-	everything: [FINDING, SAVING, "## Changing a file", "## Deleting"],
+	everything: [
+		FINDING,
+		SAVING,
+		"## Changing a file",
+		"## Deleting",
+		"## Sharing",
+	],
 	"no-delete": [FINDING, SAVING],
 	"read-only": [FINDING],
 };

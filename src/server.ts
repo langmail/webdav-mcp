@@ -11,6 +11,7 @@ import { registerCreateFolder } from "./tools/create-folder.js";
 import { registerDeleteFiles } from "./tools/delete-files.js";
 import { registerDownloadFile } from "./tools/download-file.js";
 import { registerListFolder } from "./tools/list-folder.js";
+import { registerListShares } from "./tools/list-shares.js";
 import { registerMoveFiles } from "./tools/move-files.js";
 import { registerReadFile } from "./tools/read-file.js";
 import { registerRenameFile } from "./tools/rename-file.js";
@@ -53,5 +54,6 @@ export async function createServer(
 	registerRenameFile(server, webdav);
 	registerReplaceFile(server, webdav);
 	registerDeleteFiles(server, webdav);
+	registerListShares(server, webdav);
 	return server;
 }

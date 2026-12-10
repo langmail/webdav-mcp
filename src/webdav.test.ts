@@ -413,22 +413,29 @@ describe("search", () => {
 	});
 });
 
-describe("keepsTrash", () => {
+describe("capabilities", () => {
 	const nextcloud = {
 		WEBDAV_PASSWORD: "secret",
 		WEBDAV_URL: "https://cloud.example.com/remote.php/dav/files/alex/",
 		WEBDAV_USERNAME: "alex",
 	};
-	const capabilities = (undelete: boolean) =>
+	const capabilities = (undelete: boolean, sharing?: object) =>
 		Response.json({
-			ocs: { data: { capabilities: { files: { undelete } } } },
+			ocs: {
+				data: {
+					capabilities: {
+						files: { undelete },
+						...(sharing && { files_sharing: sharing }),
+					},
+				},
+			},
 		});
 
 	it("asks Nextcloud's capabilities once, with the password and no redirects", async () => {
 		const { calls, fetchImpl } = stubFetch(capabilities(true));
 		const webdav = createWebdav(nextcloud, fetchImpl);
-		expect(await webdav.keepsTrash()).toBe(true);
-		expect(await webdav.keepsTrash()).toBe(true);
+		expect(await webdav.capabilities()).toEqual({ trash: true });
+		expect(await webdav.capabilities()).toEqual({ trash: true });
 		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
 			"GET https://cloud.example.com/ocs/v2.php/cloud/capabilities?format=json",
 		]);
@@ -437,31 +444,118 @@ describe("keepsTrash", () => {
 		expect(calls[0]?.headers.get("ocs-apirequest")).toBe("true");
 	});
 
-	it("is false when the trash app is off or the answer is not one", async () => {
-		const off = stubFetch(capabilities(false));
-		expect(await createWebdav(nextcloud, off.fetchImpl).keepsTrash()).toBe(
-			false
+	it("returns the sharing settings when the share API is on", async () => {
+		const on = stubFetch(
+			capabilities(false, {
+				api_enabled: true,
+				public: {
+					expire_date: { enabled: true, enforced: true },
+					password: { enforced: false },
+				},
+			})
 		);
-		// A failed request is not kept: the next delete asks again.
+		expect(await createWebdav(nextcloud, on.fetchImpl).capabilities()).toEqual({
+			sharing: { linkExpiryEnforced: true, linkPasswordEnforced: false },
+			trash: false,
+		});
+		const off = stubFetch(capabilities(false, { api_enabled: false }));
+		expect(await createWebdav(nextcloud, off.fetchImpl).capabilities()).toEqual(
+			{ trash: false }
+		);
+	});
+
+	it("says no trash when the trash app is off or the answer is not one", async () => {
+		// A failed request is not kept: the next call asks again.
 		const broken = stubFetch(
 			new Response("<html>", { status: 500 }),
 			capabilities(true)
 		);
 		const flaky = createWebdav(nextcloud, broken.fetchImpl);
-		expect(await flaky.keepsTrash()).toBe(false);
-		expect(await flaky.keepsTrash()).toBe(true);
+		expect(await flaky.capabilities()).toEqual({
+			trash: false,
+			unanswered: true,
+		});
+		expect((await flaky.capabilities()).trash).toBe(true);
 		const moved = stubFetch(
 			Response.redirect("https://evil.example/caps", 302)
 		);
-		expect(await createWebdav(nextcloud, moved.fetchImpl).keepsTrash()).toBe(
-			false
-		);
+		expect(
+			(await createWebdav(nextcloud, moved.fetchImpl).capabilities()).trash
+		).toBe(false);
 		expect(moved.calls).toHaveLength(1);
 	});
 
-	it("is false without asking on other servers", async () => {
+	it("is empty without asking on other servers", async () => {
 		const { calls, fetchImpl } = stubFetch();
-		expect(await createWebdav(env, fetchImpl).keepsTrash()).toBe(false);
+		expect(await createWebdav(env, fetchImpl).capabilities()).toEqual({
+			trash: false,
+		});
+		expect(calls).toEqual([]);
+	});
+});
+
+describe("ocs", () => {
+	const nextcloud = {
+		WEBDAV_PASSWORD: "secret",
+		WEBDAV_URL: "https://cloud.example.com/nc/remote.php/dav/files/alex/",
+		WEBDAV_USERNAME: "alex",
+	};
+	const SHARES = "apps/files_sharing/api/v1/shares";
+
+	it("GETs the endpoint on WEBDAV_URL's origin and returns its data", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			Response.json({ ocs: { data: [{ id: "1" }], meta: { status: "ok" } } })
+		);
+		const data = await createWebdav(nextcloud, fetchImpl).ocs(SHARES, {
+			path: "/A & B",
+			reshares: "true",
+		});
+		expect(data).toEqual([{ id: "1" }]);
+		expect(calls[0]?.url).toBe(
+			"https://cloud.example.com/nc/ocs/v2.php/apps/files_sharing/api/v1/shares?path=%2FA+%26+B&reshares=true&format=json"
+		);
+		expect(calls[0]?.redirect).toBe("manual");
+		expect(calls[0]?.headers.get("ocs-apirequest")).toBe("true");
+		expect(calls[0]?.headers.get("authorization")).toContain("Basic ");
+	});
+
+	it("turns an OCS error into a message", async () => {
+		const { fetchImpl } = stubFetch(
+			Response.json(
+				{
+					ocs: {
+						data: [],
+						meta: { message: "Wrong path, file/folder does not exist" },
+					},
+				},
+				{ status: 404 }
+			)
+		);
+		const error = await createWebdav(nextcloud, fetchImpl)
+			.ocs(SHARES)
+			.catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(WebdavError);
+		expect((error as WebdavError).status).toBe(404);
+		expect((error as WebdavError).message).toContain(
+			"HTTP 404: Wrong path, file/folder does not exist"
+		);
+	});
+
+	it("never follows a redirect", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			Response.redirect("https://evil.example/ocs", 302)
+		);
+		await expect(
+			createWebdav(nextcloud, fetchImpl).ocs(SHARES)
+		).rejects.toThrow("was not followed");
+		expect(calls).toHaveLength(1);
+	});
+
+	it("refuses without a request on other servers", async () => {
+		const { calls, fetchImpl } = stubFetch();
+		await expect(createWebdav(env, fetchImpl).ocs(SHARES)).rejects.toThrow(
+			"not Nextcloud or ownCloud"
+		);
 		expect(calls).toEqual([]);
 	});
 });

@@ -92,7 +92,7 @@ export async function deleteFiles(
 		if (!counts.deleted) {
 			return jsonResult({ counts, results });
 		}
-		const trash = await webdav.keepsTrash();
+		const { trash } = await webdav.capabilities();
 		return jsonResult({
 			counts,
 			deleted_to: trash ? "trash" : "permanently_deleted",
