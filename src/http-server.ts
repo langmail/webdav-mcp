@@ -9,8 +9,8 @@ import type { NodeIncomingMessageLike } from "@modelcontextprotocol/node";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "@modelcontextprotocol/server";
+import { isLoopbackHost } from "./config.js";
 import type { HttpConfig } from "./http-config.js";
-import { isLoopbackHost } from "./http-config.js";
 
 const MCP_PATH = "/mcp";
 const HEALTH_PATH = "/health";
@@ -57,8 +57,10 @@ function rejected(
 	config: HttpConfig
 ): boolean {
 	// A web page whose domain was rebound to 127.0.0.1 reaches a loopback
-	// server with its own name in Host.
+	// server with its own name in Host. A token stops such a page too, and a
+	// reverse proxy in front forwards its public name, so only without one.
 	if (
+		!config.authToken &&
 		isLoopbackHost(config.host) &&
 		!isLoopbackHost(hostnameOf(req.headers.host ?? ""))
 	) {
@@ -121,7 +123,7 @@ export function startHttpServer(
 	// subscriptions/listen stream stays open: end those streams first.
 	const closeServer = server.close.bind(server);
 	server.close = (callback) => {
-		mcp.close();
+		mcp.close().catch(logError);
 		return closeServer(callback);
 	};
 

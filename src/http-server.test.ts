@@ -119,7 +119,7 @@ describe("startHttpServer", () => {
 		expect(answer.status).toBe(403);
 	});
 
-	it("answers 403 on loopback to a Host that is not loopback", async () => {
+	it("answers 403 on loopback without a token to a Host that is not loopback", async () => {
 		const port = await start();
 		const rebound = await send(port, {
 			body: INITIALIZE,
@@ -131,5 +131,17 @@ describe("startHttpServer", () => {
 			headers: { Host: `localhost:${port}` },
 		});
 		expect(local.status).toBe(200);
+	});
+
+	it("takes any Host with the token, as a reverse proxy forwards it", async () => {
+		const port = await start({ authToken: "secret" });
+		const proxied = await send(port, {
+			body: INITIALIZE,
+			headers: {
+				Authorization: "Bearer secret",
+				Host: "files.example.com",
+			},
+		});
+		expect(proxied.status).toBe(200);
 	});
 });

@@ -101,12 +101,12 @@ async function withHttpServer<T>(
 		throw new Error(`main logged no URL: ${line}`);
 	}
 	const client = new Client({ name: "test", version: "0.0.0" });
-	await client.connect(
-		new StreamableHTTPClientTransport(new URL(url), {
-			requestInit: { headers: { Authorization: "Bearer t" } },
-		})
-	);
 	try {
+		await client.connect(
+			new StreamableHTTPClientTransport(new URL(url), {
+				requestInit: { headers: { Authorization: "Bearer t" } },
+			})
+		);
 		return await use(client);
 	} finally {
 		await client.close();

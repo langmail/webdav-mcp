@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isLoopbackHost, parseHttpConfig } from "./http-config.js";
+import { isLoopbackHost } from "./config.js";
+import { parseHttpConfig } from "./http-config.js";
 
 describe("parseHttpConfig", () => {
 	it("listens on 127.0.0.1:3000 without a token by default", () => {
