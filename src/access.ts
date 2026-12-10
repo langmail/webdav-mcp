@@ -2,11 +2,11 @@
 // with --access or MCP_ACCESS. Each level offers its own tools plus those of
 // the levels below.
 //
-//   read-only    reads files and folders, and downloads files to this
-//                computer, never replacing a local file.
-//   no-delete    also saves new files, creates folders and moves, copies
-//                and renames files, but never overwrites or deletes
-//                anything.
+//   read-only    reads files and folders, and writes nothing anywhere: not
+//                on the WebDAV server, not on this computer.
+//   no-delete    also saves new files, creates folders, moves, copies and
+//                renames files, and downloads files to this computer, but
+//                never overwrites or deletes anything.
 //   everything   also overwrites and deletes files.
 //
 // A tool outside the level is left out of the tool list. A client may still
@@ -40,7 +40,7 @@ export const TOOL_ACCESS: Readonly<Record<string, AccessLevel>> = {
 	copy_files: "no-delete",
 	create_folder: "no-delete",
 	delete_files: "everything",
-	download_file: "read-only",
+	download_file: "no-delete",
 	list_folder: "read-only",
 	move_files: "no-delete",
 	read_file: "read-only",
@@ -59,9 +59,9 @@ const NAMES: Record<AccessLevel, string> = {
 const ALLOWS: Record<AccessLevel, string> = {
 	everything: "",
 	"no-delete":
-		", which lets it read files, save new ones, create folders and move, copy or rename files, but not overwrite or delete anything",
+		", which lets it read files, save new ones, create folders, move, copy or rename files and download files to this computer, but not overwrite or delete anything",
 	"read-only":
-		", which lets it read files and download them to this computer but not change anything on the WebDAV server",
+		", which lets it read files but not change anything on the WebDAV server or write anything to this computer",
 };
 
 const isAccessLevel = (raw: string): raw is AccessLevel =>
@@ -111,8 +111,12 @@ export const allows = (
 	);
 };
 
-const refusalText = (tool: string, level: AccessLevel): string =>
-	`${tool} is not available: the user started this server with ${NAMES[level]} access${ALLOWS[level]}. Nothing was changed. The user can change the access level by restarting the server with the --access option.`;
+const refusalText = (
+	tool: string,
+	level: AccessLevel,
+	required: AccessLevel
+): string =>
+	`${tool} is not available: the user started this server with ${NAMES[level]} access${ALLOWS[level]}. Nothing was changed. The user can make it available by restarting the server with --access ${required} (or MCP_ACCESS=${required}).`;
 
 type OpaqueRegisterTool = (
 	name: string,
@@ -131,7 +135,8 @@ export function restrictToAccess(
 	level: AccessLevel,
 	toolAccess: Readonly<Record<string, AccessLevel>> = TOOL_ACCESS
 ): void {
-	const excluded = new Set<string>();
+	// Each excluded tool, with the level that offers it.
+	const excluded = new Map<string, AccessLevel>();
 
 	const register = server.registerTool.bind(
 		server
@@ -145,7 +150,7 @@ export function restrictToAccess(
 		if (allows(level, name, toolAccess)) {
 			return register(name, config, cb);
 		}
-		excluded.add(name);
+		excluded.set(name, toolAccess[name] as AccessLevel);
 		// Nothing uses the handle registerTool returns; an excluded tool has
 		// none to give.
 		return undefined as unknown as RegisteredTool;
@@ -172,9 +177,16 @@ export function restrictToAccess(
 		const guarded: OpaqueRequestHandler = (request, ctx) => {
 			const name = (request as { params?: { name?: unknown } } | undefined)
 				?.params?.name;
-			if (typeof name === "string" && excluded.has(name)) {
+			const required =
+				typeof name === "string" ? excluded.get(name) : undefined;
+			if (required) {
 				const result: CallToolResult = {
-					content: [{ text: refusalText(name, level), type: "text" }],
+					content: [
+						{
+							text: refusalText(name as string, level, required),
+							type: "text",
+						},
+					],
 					isError: true,
 				};
 				return Promise.resolve(result);

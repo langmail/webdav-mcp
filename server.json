@@ -48,7 +48,7 @@
 				},
 				{
 					"name": "MCP_ACCESS",
-					"description": "What the agent may do: read-only reads and downloads files; no-delete also saves, creates, moves, copies and renames, but never overwrites or deletes; everything also overwrites and deletes",
+					"description": "What the agent may do: read-only only reads files and writes nothing; no-delete also saves, creates, moves, copies and renames, and downloads files to this computer, but never overwrites or deletes; everything also overwrites and deletes",
 					"isRequired": false,
 					"format": "string",
 					"default": "everything",
