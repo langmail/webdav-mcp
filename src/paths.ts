@@ -123,7 +123,8 @@ export function isUnderRoot(config: WebdavConfig, url: URL): boolean {
  * any folder in the account. The first `remote.php/dav/files/<user>/` wins
  * (lazy, no end anchor), so a folder of that name cannot move the DAV root.
  */
-const NEXTCLOUD_FILES = /^(?<davRoot>.*?\/remote\.php\/dav\/)files\/[^/]+\//u;
+const NEXTCLOUD_FILES =
+	/^(?<davRoot>.*?\/remote\.php\/dav\/)files\/(?<user>[^/]+)\//u;
 
 /**
  * Where the server may answer SEARCH (RFC 5323) for the root folder: the
@@ -182,4 +183,67 @@ export function hrefToPath(
 	}
 	const segments = relativeSegments(config, url);
 	return segments && `/${segments.join("/")}`;
+}
+
+/**
+ * Nextcloud's trash for the account WEBDAV_URL belongs to
+ * (`<DAV root>trashbin/<user>/trash/`), or undefined when WEBDAV_URL is not
+ * a `remote.php/dav/files/<user>/` URL. Like the search arbiter, it sits
+ * above WEBDAV_URL on the same origin; only a PROPFIND ever goes there.
+ */
+export function trashUrl(config: WebdavConfig): URL | undefined {
+	const match = NEXTCLOUD_FILES.exec(config.baseUrl.pathname)?.groups;
+	if (!(match?.davRoot && match.user)) {
+		return;
+	}
+	const url = new URL(config.baseUrl.origin);
+	url.pathname = `${match.davRoot}trashbin/${match.user}/trash/`;
+	return url;
+}
+
+/**
+ * Whether `href` is an item directly in the trash at `trash` (not the trash
+ * itself), on the same origin.
+ */
+export function isInTrash(trash: URL, href: string): boolean {
+	let url: URL;
+	try {
+		url = new URL(href, trash);
+	} catch {
+		return false;
+	}
+	const own = decodedSegments(url.pathname);
+	const base = decodedSegments(trash.pathname);
+	return (
+		url.origin === trash.origin &&
+		own !== null &&
+		base !== null &&
+		own.length === base.length + 1 &&
+		base.every((segment, i) => own[i] === segment)
+	);
+}
+
+/**
+ * The agent's path for a path in the Nextcloud account, such as
+ * "Documents/a.pdf" (as the trash gives where an item was), or undefined
+ * when it lies outside the root (WEBDAV_URL's folder and WEBDAV_ROOT) or
+ * WEBDAV_URL is not a `remote.php/dav/files/<user>/` URL.
+ */
+export function accountPathToPath(
+	config: WebdavConfig,
+	location: string
+): string | undefined {
+	const account = NEXTCLOUD_FILES.exec(config.rootPath)?.[0];
+	const root =
+		account && decodedSegments(config.rootPath.slice(account.length));
+	const own = location.split("/").filter((s) => s !== "");
+	if (
+		!root ||
+		own.some((s) => s === "." || s === "..") ||
+		own.length < root.length ||
+		root.some((segment, i) => own[i] !== segment)
+	) {
+		return;
+	}
+	return `/${own.slice(root.length).join("/")}`;
 }
