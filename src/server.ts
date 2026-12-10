@@ -27,31 +27,49 @@ const { version } = createRequire(import.meta.url)("../package.json") as {
 
 const SERVER_INFO = { name: "webdav-mcp", version };
 
-/** The tools offered at `level`, which the instructions name. */
-const toolsAt = (level: AccessLevel): Set<string> =>
-	new Set(Object.keys(TOOL_ACCESS).filter((tool) => allows(level, tool)));
+/** The tools that reach this computer's files, left out over HTTP. */
+const LOCAL_TOOLS = new Set(["download_file"]);
+
+/** The tools offered at `level`, which the instructions and skill name. */
+const toolsAt = (level: AccessLevel, localFiles: boolean): Set<string> =>
+	new Set(
+		Object.keys(TOOL_ACCESS).filter(
+			(tool) => allows(level, tool) && (localFiles || !LOCAL_TOOLS.has(tool))
+		)
+	);
+
+export interface ServerOptions {
+	/**
+	 * Whether the computer the server runs on is the user's, so tools may
+	 * read and write its files: true over stdio, false over HTTP.
+	 */
+	localFiles?: boolean;
+}
 
 export async function createServer(
 	level: AccessLevel,
-	webdav: Webdav
+	webdav: Webdav,
+	{ localFiles = true }: ServerOptions = {}
 ): Promise<McpServer> {
-	const tools = toolsAt(level);
+	const tools = toolsAt(level, localFiles);
 	const server = new McpServer(SERVER_INFO, {
-		instructions: buildInstructions(tools),
+		instructions: buildInstructions(tools, localFiles),
 	});
 	await attachSkill(server, tools);
-	restrictToAccess(server, level);
+	restrictToAccess(server, level, TOOL_ACCESS, localFiles);
 	// Each tool has its level in TOOL_ACCESS.
 	registerListFolder(server, webdav);
 	registerSearchFiles(server, webdav);
-	registerReadFile(server, webdav);
-	registerDownloadFile(server, webdav);
-	registerSaveFile(server, webdav);
+	registerReadFile(server, webdav, localFiles);
+	if (localFiles) {
+		registerDownloadFile(server, webdav);
+	}
+	registerSaveFile(server, webdav, localFiles);
 	registerCreateFolder(server, webdav);
 	registerMoveFiles(server, webdav);
 	registerCopyFiles(server, webdav);
 	registerRenameFile(server, webdav);
-	registerReplaceFile(server, webdav);
+	registerReplaceFile(server, webdav, localFiles);
 	registerDeleteFiles(server, webdav);
 	return server;
 }

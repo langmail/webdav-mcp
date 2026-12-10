@@ -144,9 +144,36 @@ For several WebDAV accounts, or several folders with different access levels, ad
 
 </details>
 
+### Over HTTP
+
+With `--http`, webdav-mcp runs as a long-running service that agents connect to over the network with Streamable HTTP, instead of one process per client over stdio. It serves MCP at `POST /mcp`, each request on its own (stateless), and answers `GET /health` with `200` for health checks:
+
+```bash
+WEBDAV_URL=https://cloud.example.com/remote.php/dav/files/alex/ \
+WEBDAV_USERNAME=alex WEBDAV_PASSWORD=app-password \
+MCP_HOST=0.0.0.0 MCP_AUTH_TOKEN=a-long-random-secret \
+npx -y webdav-mcp --http
+```
+
+By default it listens on `127.0.0.1:3000`, which only this computer reaches. Its settings are `MCP_HOST`, `MCP_PORT` and `MCP_AUTH_TOKEN` in [Configuration](#configuration); [Exposed over HTTP](#exposed-over-http) says what to know before you expose it. Connect a client to the URL with the token, for example Claude Code (`.mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "webdav": {
+      "type": "http",
+      "url": "http://files.example.com:3000/mcp",
+      "headers": { "Authorization": "Bearer ${WEBDAV_MCP_TOKEN}" }
+    }
+  }
+}
+```
+
+Over HTTP the server's computer is not yours, so no tool reaches its files: `download_file` is left out, and `save_file` and `replace_file` take only text. `--access` and `MCP_ACCESS` work as over stdio.
+
 ## Configuration
 
-webdav-mcp reads its settings from its environment, which your MCP client sets from the `env` block of its configuration.
+webdav-mcp reads its settings from its environment, which your MCP client sets from the `env` block of its configuration, and its transport from the `--http` argument ([Over HTTP](#over-http)).
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
@@ -155,6 +182,10 @@ webdav-mcp reads its settings from its environment, which your MCP client sets f
 | `WEBDAV_PASSWORD` | Yes | | The password to log in with: an app password where your server offers one ([Credentials](#credentials)) |
 | `WEBDAV_ROOT` | No | | A folder under `WEBDAV_URL`, such as `/Documents`, that every tool is confined to. The agent sees it as `/`. |
 | `MCP_ACCESS` | No | `everything` | What the agent may do: `read-only`, `no-delete` or `everything` ([Access levels](#access-levels)). The `--access` argument wins over it. |
+| `MCP_HOST` | No (`--http` only) | `127.0.0.1` | The address to listen on. `0.0.0.0` listens on every interface, which needs `MCP_AUTH_TOKEN`. |
+| `MCP_PORT` | No (`--http` only) | `PORT`, else `3000` | The TCP port to listen on |
+| `PORT` | No (`--http` only) | `3000` | The port when `MCP_PORT` is unset, as platforms such as Cloud Run set it |
+| `MCP_AUTH_TOKEN` | With `--http` off loopback | | A secret every request must send as `Authorization: Bearer <MCP_AUTH_TOKEN>`; others get `401`. The server refuses to start without it when `MCP_HOST` is not a loopback address. |
 
 Without `WEBDAV_URL`, `WEBDAV_USERNAME` and `WEBDAV_PASSWORD` the server still starts and lists its tools, and every tool call returns an error that names the missing settings.
 
@@ -183,6 +214,15 @@ For example, to start the server read-only:
 ```json
 "args": ["-y", "webdav-mcp", "--access", "read-only"]
 ```
+
+### Exposed over HTTP
+
+With `--http` ([Over HTTP](#over-http)), everyone who can reach the server and has its token can do what the access level allows with your WebDAV files.
+
+- **It needs a token off this computer.** On an address other than loopback, the server does not start without `MCP_AUTH_TOKEN`, and a request without that token gets `401`. The token is compared in constant time.
+- **No web page can use it.** A request that carries an `Origin` header, as browsers send, gets `403`, and so does a request to a loopback server whose `Host` is not loopback, so a page in your browser cannot reach a server on `127.0.0.1`.
+- **It speaks plain HTTP.** To reach it from another computer, put it behind a reverse proxy that terminates TLS, so the token and your files are encrypted on the way.
+- **It never touches its own computer's files.** `download_file` is left out, and `save_file` and `replace_file` take only text.
 
 ### Credentials
 

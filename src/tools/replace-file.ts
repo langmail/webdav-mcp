@@ -1,5 +1,6 @@
 // replace_file: replaces a file's content, only when nobody changed the file
-// since the agent read it.
+// since the agent read it. Over HTTP, where this computer is not the user's,
+// it takes only text.
 
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -18,24 +19,39 @@ import { NOT_ONE_SOURCE, sourceOf } from "./upload.js";
 
 const DESCRIPTION = `Replace the content of an existing file in the user's WebDAV files with text you wrote or a file from this computer. Use it for "update the notes file", "add today's meeting to Notes.md" or "replace the report with ~/Desktop/report.pdf". Pass the file's path, exactly one of text or localFile, and the ETag that read_file, list_folder, search_files or save_file returned for it: to change part of a file, read it with read_file first and send the whole new content. It never overwrites a newer version: if someone changed the file since you got that ETag, it refuses and writes nothing, and you read the file again and redo your change on what it says now. Returns the file's path, kind, size, modified time and new ETag. To save a new file, use save_file; to delete one, use delete_files.`;
 
-const inputSchema = z.object({
-	etag: z
+/** The description over HTTP, which knows nothing of local files. */
+const TEXT_DESCRIPTION = `Replace the content of an existing file in the user's WebDAV files with text you wrote. Use it for "update the notes file" or "add today's meeting to Notes.md". Pass the file's path, its whole new text, and the ETag that read_file, list_folder, search_files or save_file returned for it: to change part of a file, read it with read_file first and send the whole new content. It never overwrites a newer version: if someone changed the file since you got that ETag, it refuses and writes nothing, and you read the file again and redo your change on what it says now. Returns the file's path, kind, size, modified time and new ETag. To save a new file, use save_file; to delete one, use delete_files.`;
+
+const etagInput = z
+	.string()
+	.min(1)
+	.describe(
+		'The file\'s ETag as read_file, list_folder, search_files or save_file returned it, such as "\\"5f2a9c\\"". It proves the file has not changed since.'
+	);
+
+const pathInput = z
+	.string()
+	.describe(
+		'The file to replace, such as "/Notes/meeting.md". It must exist; to save a new file, use save_file.'
+	);
+
+const textSchema = z.object({
+	etag: etagInput,
+	path: pathInput,
+	text: z
 		.string()
-		.min(1)
-		.describe(
-			'The file\'s ETag as read_file, list_folder, search_files or save_file returned it, such as "\\"5f2a9c\\"". It proves the file has not changed since.'
-		),
+		.describe("The file's whole new content, saved as UTF-8 text."),
+});
+
+const inputSchema = z.object({
+	etag: etagInput,
 	localFile: z
 		.string()
 		.optional()
 		.describe(
 			'A file on the computer this server runs on whose bytes become the file\'s content, as an absolute path or one starting with ~ for the home folder, such as "~/Desktop/report.pdf". Leave out when passing text. Hidden files and folders (names starting with a dot) are refused.'
 		),
-	path: z
-		.string()
-		.describe(
-			'The file to replace, such as "/Notes/meeting.md". It must exist; to save a new file, use save_file.'
-		),
+	path: pathInput,
 	text: z
 		.string()
 		.optional()
@@ -109,7 +125,25 @@ export async function replaceFile(
 	}
 }
 
-export function registerReplaceFile(server: McpServer, webdav: Webdav): void {
+/** Registers replace_file; without `localFiles` (over HTTP) it takes only text. */
+export function registerReplaceFile(
+	server: McpServer,
+	webdav: Webdav,
+	localFiles: boolean
+): void {
+	if (!localFiles) {
+		server.registerTool(
+			"replace_file",
+			{
+				annotations: DESTROYS,
+				description: TEXT_DESCRIPTION,
+				inputSchema: textSchema,
+				title: "Replace file",
+			},
+			(args) => replaceFile(webdav, args)
+		);
+		return;
+	}
 	server.registerTool(
 		"replace_file",
 		{

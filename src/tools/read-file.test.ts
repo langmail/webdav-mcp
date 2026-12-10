@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { deflateRawSync } from "node:zlib";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { ZipInputFile } from "fflate";
 import { unzipSync, Zip, ZipPassThrough, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import { createServer } from "../server.js";
 import { entry, fakeWebdav } from "./fake-webdav.js";
 import { MAX_CHARS, MAX_IMAGE_BYTES, readFile } from "./read-file.js";
 
@@ -330,5 +332,27 @@ describe("read_file", () => {
 			to: 2,
 		});
 		expect(result.isError).toBe(true);
+	});
+});
+
+describe("read_file over HTTP", () => {
+	it("never points to download_file, which HTTP does not offer", async () => {
+		const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+		const { webdav } = fakeWebdav([entry("/song.mp3", undefined, 500)]);
+		await (
+			await createServer("everything", webdav, { localFiles: false })
+		).connect(serverSide);
+		const client = new Client({ name: "test", version: "0.0.0" });
+		await client.connect(clientSide);
+		const result = (await client.callTool({
+			arguments: { path: "/song.mp3" },
+			name: "read_file",
+		})) as CallToolResult;
+		const { tools } = await client.listTools();
+		await client.close();
+		expect(metaOf(result).note).toContain("no text form");
+		expect(JSON.stringify(result)).not.toContain("download_file");
+		const read = tools.find((t) => t.name === "read_file");
+		expect(read?.description).not.toContain("download_file");
 	});
 });
