@@ -1,10 +1,11 @@
 // A Webdav for tool tests: a tree of entries in memory, listed the way a
 // server answers PROPFIND Depth 1, an optional SEARCH, GET of the files
-// given content, PUT and MKCOL, which add to the tree (PUT honours If-Match
+// given content, OCS GETs answered by a function, PUT and MKCOL, which add to the tree (PUT honours If-Match
 // and If-None-Match), DELETE, and MOVE and COPY, which refuse to replace
 // anything when sent Overwrite: F.
 
-import type { Entry, SearchQuery, Webdav } from "../webdav.js";
+import { readConfig } from "../config.js";
+import type { Capabilities, Entry, SearchQuery, Webdav } from "../webdav.js";
 import { WebdavError } from "../webdav.js";
 
 /** A file (with a modified time) or a folder (path ending in /). */
@@ -32,12 +33,25 @@ export function fakeWebdav(
 		/** Path → the status MOVE, COPY or DELETE of it answers, such as 207 or 423. */
 		transferStatus?: Record<string, number>;
 		search?: (query: SearchQuery) => Promise<Entry[] | undefined>;
+		/** WEBDAV_URL, a Nextcloud account's files unless given. */
+		url?: string;
+		/** WEBDAV_ROOT. */
+		root?: string;
+		/** What OCS GETs answer, by endpoint and parameters. */
+		ocs?: (
+			endpoint: string,
+			params: Partial<Record<string, string>>
+		) => unknown;
+		/** The server's sharing settings, when it shares. */
+		sharing?: Capabilities["sharing"];
 		/** Whether the server reports a trash. */
 		trash?: boolean;
 	} = {}
 ) {
 	const all = [entry("/"), ...entries];
 	const listed: string[] = [];
+	/** Each OCS GET. */
+	const ocsCalls: { endpoint: string; params: Record<string, string> }[] = [];
 	/** Each GET's path and Range header. */
 	const gets: { path: string; range: string | null }[] = [];
 	/** Each PUT, MKCOL, DELETE, MOVE and COPY, with its headers and destination. */
@@ -165,7 +179,35 @@ export function fakeWebdav(
 		return Promise.resolve(new Response(null, { status: 204 }));
 	};
 	const webdav: Webdav = {
-		keepsTrash: () => Promise.resolve(options.trash ?? false),
+		capabilities: () =>
+			Promise.resolve({
+				trash: options.trash ?? false,
+				...(options.sharing && { sharing: options.sharing }),
+			}),
+		config() {
+			const result = readConfig({
+				WEBDAV_PASSWORD: "secret",
+				WEBDAV_ROOT: options.root,
+				WEBDAV_URL:
+					options.url ?? "https://cloud.example.com/remote.php/dav/files/alex/",
+				WEBDAV_USERNAME: "alex",
+			});
+			if (!result.ok) {
+				throw new WebdavError(result.error);
+			}
+			return result.config;
+		},
+		ocs(endpoint, params = {}) {
+			ocsCalls.push({ endpoint, params });
+			if (!options.ocs) {
+				return Promise.reject(new Error(`OCS ${endpoint} not faked`));
+			}
+			try {
+				return Promise.resolve(options.ocs(endpoint, params));
+			} catch (error) {
+				return Promise.reject(error);
+			}
+		},
 		propfind(path, depth) {
 			listed.push(path);
 			const self = all.find((e) => e.path === path);
@@ -207,5 +249,5 @@ export function fakeWebdav(
 		},
 		search: options.search ?? (() => Promise.resolve(undefined)),
 	};
-	return { content, gets, listed, webdav, writes };
+	return { content, gets, listed, ocsCalls, webdav, writes };
 }

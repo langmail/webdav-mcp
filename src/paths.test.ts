@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { WebdavConfig } from "./config.js";
 import { readConfig } from "./config.js";
 import {
+	accountPaths,
 	capabilitiesUrl,
+	fromAccountPath,
 	hrefToPath,
 	isUnderRoot,
 	normalizePath,
@@ -268,5 +270,57 @@ describe("capabilitiesUrl", () => {
 
 	it("is undefined for other servers", () => {
 		expect(urlFor("https://dav.example.com/dav/")).toBeUndefined();
+	});
+});
+
+describe("accountPaths and fromAccountPath", () => {
+	const configFor = (WEBDAV_URL: string, WEBDAV_ROOT?: string) => {
+		const result = readConfig({
+			WEBDAV_PASSWORD: "secret",
+			WEBDAV_ROOT,
+			WEBDAV_URL,
+			WEBDAV_USERNAME: "alex",
+		});
+		if (!result.ok) {
+			throw new Error(result.error);
+		}
+		return result.config;
+	};
+
+	it("maps an agent's path into the account, with every folder above it", () => {
+		const account = configFor(
+			"https://cloud.example.com/remote.php/dav/files/alex/Work%20Files/",
+			"Docs"
+		);
+		expect(accountPaths(account, "/Contracts/a.pdf")).toEqual([
+			{ aboveRoot: true, path: "/Work Files" },
+			{ aboveRoot: false, path: "/Work Files/Docs" },
+			{ aboveRoot: false, path: "/Work Files/Docs/Contracts" },
+			{ aboveRoot: false, path: "/Work Files/Docs/Contracts/a.pdf" },
+		]);
+		expect(fromAccountPath(account, "/Work Files/Docs/Contracts")).toBe(
+			"/Contracts"
+		);
+		expect(fromAccountPath(account, "/Work Files/Docs")).toBe("/");
+		expect(fromAccountPath(account, "/Work Files")).toBeUndefined();
+		expect(fromAccountPath(account, "/Work Files/Doc")).toBeUndefined();
+		expect(fromAccountPath(account, "/Work Files/Docsx/a")).toBeUndefined();
+	});
+
+	it("knows ownCloud's older webdav URL", () => {
+		const account = configFor(
+			"https://cloud.example.com/oc/remote.php/webdav/"
+		);
+		expect(accountPaths(account, "/")).toEqual([]);
+		expect(accountPaths(account, "A")).toEqual([
+			{ aboveRoot: false, path: "/A" },
+		]);
+		expect(fromAccountPath(account, "/A/b.txt")).toBe("/A/b.txt");
+	});
+
+	it("is undefined for other servers", () => {
+		const account = configFor("https://dav.example.com/dav/");
+		expect(accountPaths(account, "/A")).toBeUndefined();
+		expect(fromAccountPath(account, "/A")).toBeUndefined();
 	});
 });

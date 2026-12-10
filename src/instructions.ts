@@ -40,6 +40,10 @@ const SECTIONS: readonly Section[] = [
 		text: "To change a file, read it with read_file and pass its ETag to replace_file with the whole new content: it refuses, writing nothing, when someone changed the file since. To delete files, pass every path to delete_files in one call, and tell the user what it says: whether the server keeps them in a trash or they are gone for good.",
 		tools: ["replace_file", "delete_files", "read_file"],
 	},
+	{
+		text: 'For "who can see this?" or "what have I shared?", use list_shares: it names the people, groups, email addresses and links that can open a file or folder, including through a folder above it, on Nextcloud and ownCloud, and says when a server has no sharing.',
+		tools: ["list_shares"],
+	},
 ];
 
 const SAFETY =

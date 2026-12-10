@@ -6,7 +6,9 @@
 // list_folder and search_files tools find the file in it and read_file reads
 // it, and create_folder, save_file, download_file, move_files, copy_files
 // and rename_file write without replacing anything, replace_file replaces
-// only the version it was given and delete_files deletes. Everything it
+// only the version it was given, delete_files deletes, and list_shares lists
+// a link share made through Nextcloud's API, or says on other servers that
+// sharing is not available. Everything it
 // creates sits in one `webdav-mcp-smoke-<uuid>`
 // folder, deleted at the end, and one local temporary folder.
 
@@ -17,6 +19,8 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { accountPaths, ocsUrl } from "../src/paths.ts";
+import type { Webdav } from "../src/webdav.ts";
 import { createWebdav } from "../src/webdav.ts";
 
 function log(step: string, detail?: unknown) {
@@ -114,6 +118,7 @@ function textOf(result: unknown): string {
 /** Calls list_folder and search_files over stdio; each must find `file`. */
 async function checkTools(
 	env: Record<string, string>,
+	webdav: Webdav,
 	folder: string,
 	file: string
 ) {
@@ -161,10 +166,81 @@ async function checkTools(
 			);
 		}
 		log("read_file read the file", { etag });
+		await checkShares(client, webdav, folder, file);
 		await checkWrites(client, folder, file);
 	} finally {
 		await client.close();
 	}
+}
+
+/**
+ * On a server that shares (Nextcloud), makes a public link to `file` through
+ * the OCS Share API and checks that list_shares lists it, for the file and
+ * in the listing of everything shared; elsewhere, that list_shares says
+ * sharing is not available. Deleting `folder` at the end removes the share.
+ */
+async function checkShares(
+	client: Client,
+	webdav: Webdav,
+	folder: string,
+	file: string
+) {
+	const { sharing } = await webdav.capabilities();
+	if (!sharing) {
+		await refused(
+			client,
+			"list_shares",
+			{ path: file },
+			"Sharing is not available here"
+		);
+		log("list_shares said sharing is not available here");
+		return;
+	}
+	const config = webdav.config();
+	const accountPath = accountPaths(config, file)?.at(-1)?.path;
+	const url = ocsUrl(config, "apps/files_sharing/api/v1/shares");
+	if (!(accountPath && url)) {
+		throw new Error("The server shares, but its URL is not Nextcloud's");
+	}
+	const made = await fetch(url, {
+		body: new URLSearchParams({
+			path: accountPath,
+			shareType: "3",
+			...(sharing.linkPasswordEnforced && {
+				password: `Smoke-${randomUUID()}`,
+			}),
+		}),
+		headers: {
+			Accept: "application/json",
+			Authorization: `Basic ${Buffer.from(`${config.username}:${config.password}`).toString("base64")}`,
+			"OCS-APIRequest": "true",
+		},
+		method: "POST",
+		redirect: "manual",
+	});
+	const link = ((await made.json()) as { ocs?: { data?: { url?: string } } })
+		.ocs?.data?.url;
+	if (!(made.ok && link)) {
+		throw new Error(`Could not make a link share: HTTP ${made.status}`);
+	}
+	const forFile = JSON.parse(
+		await callOk(client, "list_shares", { path: file })
+	) as { shares: { url?: string; via?: string; who: { type: string } }[] };
+	const own = forFile.shares.find((s) => s.url === link);
+	if (!(own && own.who.type === "link" && own.via === undefined)) {
+		throw new Error(
+			`list_shares did not list the link: ${JSON.stringify(forFile)}`
+		);
+	}
+	const everything = JSON.parse(await callOk(client, "list_shares", {})) as {
+		shares: { path?: string; url?: string }[];
+	};
+	if (!everything.shares.some((s) => s.url === link && s.path === file)) {
+		throw new Error(
+			`list_shares without a path did not list the link: ${JSON.stringify(everything)}`
+		);
+	}
+	log("list_shares listed a link share", { folder });
 }
 
 /** The tool's result, or an Error naming the call. */
@@ -464,7 +540,7 @@ async function smokeWebdav() {
 			throw new Error(`Depth 0 returned ${JSON.stringify(self)}`);
 		}
 		log("listed the file with depth 0", { etag: self.etag });
-		await checkTools(settings, folder, file);
+		await checkTools(settings, webdav, folder, file);
 	} finally {
 		await webdav.request("DELETE", folder, { folder: true });
 		log("deleted folder", folder);

@@ -149,20 +149,98 @@ export function searchArbiterCandidates(config: WebdavConfig): URL[] {
 const REMOTE_PHP = /^(?<base>.*\/)remote\.php\//u;
 
 /**
- * Where a Nextcloud or ownCloud server says what it offers (its OCS
- * capabilities, which tell whether it keeps a trash), or undefined for
+ * An OCS endpoint of a Nextcloud or ownCloud server, such as
+ * `cloud/capabilities`, with `params` and `format=json`, or undefined for
  * another server. Like the search arbiter, it sits above WEBDAV_URL on the
- * same origin; only a GET for the capabilities ever goes there.
+ * same origin, so the password goes nowhere else.
  */
-export function capabilitiesUrl(config: WebdavConfig): URL | undefined {
+export function ocsUrl(
+	config: WebdavConfig,
+	endpoint: string,
+	params: Record<string, string> = {}
+): URL | undefined {
 	const base = REMOTE_PHP.exec(config.baseUrl.pathname)?.groups?.base;
 	if (base === undefined) {
 		return;
 	}
 	const url = new URL(config.baseUrl.origin);
-	url.pathname = `${base}ocs/v2.php/cloud/capabilities`;
-	url.search = "format=json";
+	url.pathname = `${base}ocs/v2.php/${endpoint}`;
+	for (const [name, value] of Object.entries(params)) {
+		url.searchParams.set(name, value);
+	}
+	url.searchParams.set("format", "json");
 	return url;
+}
+
+/**
+ * Where a Nextcloud or ownCloud server says what it offers (its OCS
+ * capabilities: a trash, sharing), or undefined for another server.
+ */
+export const capabilitiesUrl = (config: WebdavConfig): URL | undefined =>
+	ocsUrl(config, "cloud/capabilities");
+
+/**
+ * The start of a Nextcloud or ownCloud files URL, after which the path is
+ * one in the user's account: `remote.php/dav/files/<user>/` or the older
+ * `remote.php/webdav/`.
+ */
+const ACCOUNT_FILES = /^.*?\/remote\.php\/(?:dav\/files\/[^/]+|webdav)(?=\/)/u;
+
+/**
+ * The segments, in the user's Nextcloud or ownCloud account, of the root
+ * folder (WEBDAV_URL's folder and WEBDAV_ROOT), or undefined for another
+ * server. The OCS Share API names files by such account paths.
+ */
+function accountRootSegments(config: WebdavConfig): string[] | undefined {
+	const start = ACCOUNT_FILES.exec(config.rootPath)?.[0];
+	if (start === undefined) {
+		return;
+	}
+	return decodedSegments(config.rootPath.slice(start.length)) ?? undefined;
+}
+
+/** "/Work/Docs" for segments ["Work", "Docs"]. */
+const joined = (segments: string[]): string => `/${segments.join("/")}`;
+
+/**
+ * The account path (as the OCS Share API names it) of an agent's path, and
+ * of every folder above it in the account, top first, without the account
+ * itself; `aboveRoot` says which of them sit above the root folder. Undefined
+ * when the server is not Nextcloud or ownCloud.
+ */
+export function accountPaths(
+	config: WebdavConfig,
+	path: string
+): { aboveRoot: boolean; path: string }[] | undefined {
+	const root = accountRootSegments(config);
+	if (!root) {
+		return;
+	}
+	const all = [...root, ...segmentsOf(path)];
+	return all.map((_, i) => ({
+		aboveRoot: i + 1 < root.length,
+		path: joined(all.slice(0, i + 1)),
+	}));
+}
+
+/**
+ * The agent's path for an account path from the OCS Share API, or undefined
+ * when it is outside the root folder. Whole segments are compared, so
+ * "/Work/Doc" is not inside "/Work/Docs".
+ */
+export function fromAccountPath(
+	config: WebdavConfig,
+	accountPath: string
+): string | undefined {
+	const root = accountRootSegments(config);
+	const own = accountPath.split("/").filter((s) => s !== "");
+	if (!root || own.length < root.length) {
+		return;
+	}
+	if (root.some((segment, i) => own[i] !== segment)) {
+		return;
+	}
+	return joined(own.slice(root.length));
 }
 
 /**
