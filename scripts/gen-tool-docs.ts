@@ -26,6 +26,11 @@ const LEVEL_TEXT: Record<string, string> = {
 	"read-only": READS,
 };
 
+/** For a tool that changes something other than files, what it does. */
+const TOOL_TEXT: Record<string, string> = {
+	stop_sharing: "Takes away access others have; changes no file.",
+};
+
 /** Which access levels offer a tool of each level. */
 const LEVEL_SCOPE: Record<string, string> = {
 	everything: "Access level `everything`.",
@@ -95,7 +100,9 @@ function renderTool(tool: Tool): string {
 	}
 	const fields = renderFields(tool.inputSchema, "");
 	// A read-only tool can sit at a higher level, such as list_shares.
-	const does = tool.annotations?.readOnlyHint ? READS : LEVEL_TEXT[level];
+	const does =
+		TOOL_TEXT[tool.name] ??
+		(tool.annotations?.readOnlyHint ? READS : LEVEL_TEXT[level]);
 	return [
 		`### ${tool.name}`,
 		"",

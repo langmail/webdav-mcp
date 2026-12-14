@@ -176,9 +176,9 @@ async function checkTools(
 
 /**
  * On a server that shares (Nextcloud), makes a public link to `file` through
- * the OCS Share API and checks that list_shares lists it, for the file and
- * in the listing of everything shared; elsewhere, that list_shares says
- * sharing is not available. Deleting `folder` at the end removes the share.
+ * the OCS Share API, checks that list_shares lists it, for the file and
+ * in the listing of everything shared, and that stop_sharing turns it off;
+ * elsewhere, that list_shares and stop_sharing say sharing is not available. Deleting `folder` at the end removes the share.
  */
 async function checkShares(
 	client: Client,
@@ -194,7 +194,13 @@ async function checkShares(
 			{ path: file },
 			"Sharing is not available here"
 		);
-		log("list_shares said sharing is not available here");
+		await refused(
+			client,
+			"stop_sharing",
+			{ path: file },
+			"Sharing is not available here"
+		);
+		log("list_shares and stop_sharing said sharing is not available here");
 		return;
 	}
 	const config = webdav.config();
@@ -242,6 +248,21 @@ async function checkShares(
 		);
 	}
 	log("list_shares listed a link share", { folder });
+	const stopped = JSON.parse(
+		await callOk(client, "stop_sharing", { path: file, with: [link] })
+	) as { results: { status: string }[] };
+	const after = JSON.parse(
+		await callOk(client, "list_shares", { path: file })
+	) as { shares: { url?: string }[] };
+	if (
+		stopped.results[0]?.status !== "stopped" ||
+		after.shares.some((s) => s.url === link)
+	) {
+		throw new Error(
+			`stop_sharing did not turn off the link: ${JSON.stringify({ after, stopped })}`
+		);
+	}
+	log("stop_sharing turned off the link");
 }
 
 /** The tool's result, or an Error naming the call. */
