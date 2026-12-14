@@ -14,6 +14,7 @@ import {
 	hrefToPath,
 	isInTrash,
 	isUnderRoot,
+	ocsUrl,
 	resolvePath,
 	searchArbiterCandidates,
 	trashUrl,
@@ -35,14 +36,6 @@ export interface Entry {
 	path: string;
 	/** Bytes, from getcontentlength; folders usually have none. */
 	size?: number | undefined;
-}
-
-/** What a Nextcloud server says it keeps of files the user changed or deleted. */
-interface Capabilities {
-	/** Deleted files go to a trash the user can restore them from. */
-	undelete: boolean;
-	/** Earlier versions of a file are kept. */
-	versioning: boolean;
 }
 
 /** An item in the server's trash. */
@@ -262,18 +255,46 @@ export const escapeXml = (value: string): string =>
 		.replaceAll(">", "&gt;")
 		.replaceAll('"', "&quot;");
 
+/** What a Nextcloud or ownCloud server says it offers. */
+export interface Capabilities {
+	/** Set when the server lets the user share files through its OCS Share API. */
+	sharing?: {
+		/** Every new link must expire. */
+		linkExpiryEnforced: boolean;
+		/** Every new link must have a password. */
+		linkPasswordEnforced: boolean;
+	};
+	/**
+	 * Set when a Nextcloud or ownCloud server could not be asked (unreachable,
+	 * refused, not JSON): the other fields then say nothing about it.
+	 */
+	unanswered?: true;
+	/** Deleted files go to a trash the user can restore them from. */
+	undelete: boolean;
+	/** Earlier versions of a file are kept. */
+	versioning: boolean;
+}
+
 export interface Webdav {
 	/**
-	 * Whether the server keeps deleted files in a trash and earlier versions
-	 * of files: what a Nextcloud or ownCloud server says (asked once), all
-	 * false for any other server or when it cannot be asked.
+	 * What the server offers: asked once from a Nextcloud or ownCloud server;
+	 * all false for any other server or when it cannot be asked.
 	 */
 	capabilities: () => Promise<Capabilities>;
+	/** The settings, or a WebdavError that says what is missing. */
+	config: () => WebdavConfig;
 	/**
 	 * The items in Nextcloud's trash that were under the root, or why there
 	 * are none to list. Throws a WebdavError when the trash cannot be read.
 	 */
 	listTrash: () => Promise<Trash>;
+	/**
+	 * The `data` of a GET to the OCS `endpoint` (such as
+	 * `apps/files_sharing/api/v1/shares`) on a Nextcloud or ownCloud server,
+	 * with the user's credentials and `OCS-APIRequest: true`, never following
+	 * a redirect. Throws a WebdavError that says what went wrong.
+	 */
+	ocs: (endpoint: string, params?: Record<string, string>) => Promise<unknown>;
 	/**
 	 * The entries at `path`: the item itself with depth 0, the folder and what
 	 * is directly in it with depth 1. Never deeper.
@@ -315,6 +336,35 @@ export function createWebdav(
 	fetchImpl: typeof fetch = fetch
 ): Webdav {
 	return webdavFor(readConfig(env), fetchImpl);
+}
+
+type Json = Record<string, unknown>;
+
+const objectAt = (value: unknown, key: string): Json | undefined => {
+	const inner = (value as Json | undefined)?.[key];
+	return typeof inner === "object" && inner !== null
+		? (inner as Json)
+		: undefined;
+};
+
+/** The capabilities in an OCS capabilities answer. */
+function parseCapabilities(body: unknown): Capabilities {
+	const all = objectAt(objectAt(objectAt(body, "ocs"), "data"), "capabilities");
+	const files = objectAt(all, "files");
+	const sharing = objectAt(all, "files_sharing");
+	const links = objectAt(sharing, "public");
+	return {
+		undelete: files?.undelete === true,
+		versioning: files?.versioning === true,
+		// A server without the files_sharing block, or with its API off, does
+		// not share.
+		...(sharing?.api_enabled === true && {
+			sharing: {
+				linkExpiryEnforced: objectAt(links, "expire_date")?.enforced === true,
+				linkPasswordEnforced: objectAt(links, "password")?.enforced === true,
+			},
+		}),
+	};
 }
 
 const basicAuth = (config: WebdavConfig): string =>
@@ -460,6 +510,12 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 		return candidates[offers.indexOf(true)];
 	};
 
+	const ocsHeaders = (config: WebdavConfig): HeadersInit => ({
+		Accept: "application/json",
+		Authorization: basicAuth(config),
+		"OCS-APIRequest": "true",
+	});
+
 	/**
 	 * PROPFIND Depth 1 of Nextcloud's trash, which sits above the root
 	 * (trashUrl), so a redirect is never followed.
@@ -506,11 +562,7 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 		}
 		try {
 			const response = await fetchImpl(url, {
-				headers: {
-					Accept: "application/json",
-					Authorization: basicAuth(config),
-					"OCS-APIRequest": "true",
-				},
+				headers: ocsHeaders(config),
 				// Never followed: the password goes nowhere else.
 				redirect: "manual",
 			});
@@ -519,20 +571,7 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 					? NONE
 					: undefined;
 			}
-			const body = (await response.json()) as {
-				ocs?: {
-					data?: {
-						capabilities?: {
-							files?: { undelete?: unknown; versioning?: unknown };
-						};
-					};
-				};
-			};
-			const files = body.ocs?.data?.capabilities?.files;
-			return {
-				undelete: files?.undelete === true,
-				versioning: files?.versioning === true,
-			};
+			return parseCapabilities(await response.json());
 		} catch {
 			// Unreachable or not JSON: undefined, so the next call asks again.
 		}
@@ -543,13 +582,14 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 			if (answer === undefined) {
 				capabilities = undefined;
 			}
-			return answer ?? NONE;
+			return answer ?? { ...NONE, unanswered: true };
 		});
 		return capabilities;
 	};
 
 	return {
 		capabilities: getCapabilities,
+		config: configOrThrow,
 		async listTrash() {
 			const config = configOrThrow();
 			const { undelete } = await getCapabilities();
@@ -565,6 +605,51 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 				entries: parseTrash(config, url, await response.text()),
 				status: "ok",
 			};
+		},
+		async ocs(endpoint, params) {
+			const config = configOrThrow();
+			const url = ocsUrl(config, endpoint, params);
+			if (!url) {
+				throw new WebdavError(
+					"This WebDAV server is not Nextcloud or ownCloud, so it has no OCS API."
+				);
+			}
+			let response: Response;
+			try {
+				response = await fetchImpl(url, {
+					headers: ocsHeaders(config),
+					// Never followed: the password goes nowhere else.
+					redirect: "manual",
+				});
+			} catch (error) {
+				throw new WebdavError(
+					`Could not reach the server at ${config.baseUrl.origin}: ${(error as Error).message}. Nothing was read or changed.`,
+					undefined,
+					{ cause: error }
+				);
+			}
+			const body = (await response.json().catch(() => undefined)) as
+				| { ocs?: { data?: unknown; meta?: { message?: unknown } } }
+				| undefined;
+			if (!response.ok) {
+				const message = body?.ocs?.meta?.message;
+				const detail =
+					typeof message === "string" && message.trim()
+						? `: ${message.trim()}`
+						: "";
+				throw new WebdavError(
+					response.status >= 300 && response.status < 400
+						? `The server redirected its sharing API (HTTP ${response.status}). The request was not followed, so the password was not sent there. Nothing was read or changed.`
+						: `The server's sharing API answered HTTP ${response.status}${detail}. Nothing was changed.`,
+					response.status
+				);
+			}
+			if (!body?.ocs) {
+				throw new WebdavError(
+					"The server's sharing API did not answer with OCS JSON. Nothing was changed."
+				);
+			}
+			return body.ocs.data;
 		},
 		async search(query) {
 			const config = configOrThrow();

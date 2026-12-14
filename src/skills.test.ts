@@ -13,7 +13,14 @@ const FINDING = "## Finding the file the user means";
 const SAVING = "## Saving where the user would";
 const BACK = "## Bringing files back";
 const SECTIONS_AT: Record<AccessLevel, string[]> = {
-	everything: [FINDING, SAVING, "## Changing a file", "## Deleting", BACK],
+	everything: [
+		FINDING,
+		SAVING,
+		"## Changing a file",
+		"## Deleting",
+		BACK,
+		"## Sharing",
+	],
 	"no-delete": [FINDING, SAVING, BACK],
 	"read-only": [FINDING, BACK],
 };
