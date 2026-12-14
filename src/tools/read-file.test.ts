@@ -194,7 +194,9 @@ describe("read_file", () => {
 		const result = await readFile(webdav, { path: "/Docs/Stray.xlsx" });
 		expect(result.isError).toBeFalsy();
 		expect(metaOf(result).note).toContain("too large to read here");
-		expect(metaOf(result).note).toContain("download_file");
+		expect(metaOf(result).note).toContain(
+			"use download_file if it is in your tool list"
+		);
 	});
 
 	it("refuses a Word or Excel zip bomb and keeps working", async () => {

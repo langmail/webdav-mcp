@@ -21,7 +21,8 @@ const READS = "Reads only; changes nothing on the WebDAV server.";
 /** What each access level lets a tool do, for the line under its heading. */
 const LEVEL_TEXT: Record<string, string> = {
 	everything: "Can overwrite or delete files.",
-	"no-delete": "Adds, moves or renames files, never overwrites or deletes.",
+	"no-delete":
+		"Adds, moves or renames files, or downloads them to this computer, never overwrites or deletes.",
 	"read-only": READS,
 };
 
