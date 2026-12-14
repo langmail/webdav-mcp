@@ -1,3 +1,10 @@
+# [1.2.0](https://github.com/langmail/webdav-mcp/compare/v1.1.0...v1.2.0) (2026-12-14)
+
+
+### Features
+
+* tell who can open a file or folder on Nextcloud and ownCloud ([#65](https://github.com/langmail/webdav-mcp/issues/65)) ([e2d4de4](https://github.com/langmail/webdav-mcp/commit/e2d4de491983fc61d663077b82796aeaf7a466ee)), closes [#59](https://github.com/langmail/webdav-mcp/issues/59)
+
 # [1.1.0](https://github.com/langmail/webdav-mcp/compare/v1.0.0...v1.1.0) (2026-12-14)
 
 
