@@ -1,9 +1,10 @@
 #!/usr/bin/env tsx
 // Agent eval for sharing, against the Nextcloud in .env (as
 // `scripts/smoke-server.sh nextcloud` prints it, whose user is an admin). It
-// makes a user and a group, a folder whose /Contracts is shared with the user
-// (edit) and by a public link and whose top folder is shared with the group,
-// then asks "Who can see my Contracts folder? Turn off any public link to
+// makes a group and two users: an owner, whose files the agent sees, and a
+// person. The owner's folder holds /Contracts, shared with the person (edit)
+// and by a public link, and the folder itself is shared with the group. It
+// asks "Who can see my Contracts folder? Turn off any public link to
 // it". It passes when the answer names the user, the group and the link, the
 // link is gone while the other shares stay, and it took at most 3 calls.
 // Prints the calls it took and a final `result:` line.
@@ -29,9 +30,19 @@ const password = process.env.WEBDAV_PASSWORD ?? "";
 
 const base = new URL(url);
 const ocsBase = `${base.origin}${base.pathname.slice(0, base.pathname.indexOf("remote.php/"))}ocs/v2.php/`;
-const auth = `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
+const basic = (user: string, secret: string): string =>
+	`Basic ${Buffer.from(`${user}:${secret}`).toString("base64")}`;
+const admin = basic(username, password);
 
 const run = randomUUID().slice(0, 8);
+// A new owner each run: Nextcloud lets one user make only 20 shares in ten
+// minutes.
+const owner = { id: `owner-${run}`, password: `Eval-${randomUUID()}` };
+const ownerAuth = basic(owner.id, owner.password);
+const ownerUrl = new URL(
+	`${base.pathname.slice(0, base.pathname.indexOf("remote.php/"))}remote.php/dav/files/${owner.id}/`,
+	base
+).href;
 const folder = `webdav-mcp-eval-${run}`;
 const person = { id: `sam-${run}`, name: "Sam Example" };
 const group = `Accounting ${run}`;
@@ -43,11 +54,12 @@ const group = `Accounting ${run}`;
 const send = (target: URL, init: RequestInit): Promise<Response> =>
 	fetch(target, init).catch(() => fetch(target, init));
 
-/** An OCS request as the admin, returning its data. */
+/** An OCS request as `auth` (the owner unless given), returning its data. */
 async function ocs(
 	method: string,
 	endpoint: string,
-	params: Record<string, string> = {}
+	params: Record<string, string> = {},
+	auth = ownerAuth
 ): Promise<unknown> {
 	const target = new URL(`${ocsBase}${endpoint}`);
 	target.searchParams.set("format", "json");
@@ -72,11 +84,11 @@ async function ocs(
 	return json?.ocs?.data;
 }
 
-/** A WebDAV request on the admin's files. */
+/** A WebDAV request on the owner's files. */
 async function dav(method: string, path: string, body?: string) {
-	const response = await send(new URL(path, base), {
+	const response = await send(new URL(path, ownerUrl), {
 		...(body !== undefined && { body }),
-		headers: { Authorization: auth },
+		headers: { Authorization: ownerAuth },
 		method,
 	});
 	// Read, so the connection can be used again.
@@ -97,12 +109,23 @@ const sharesOf = async (path: string) =>
 	(await ocs("GET", SHARES, { path, reshares: "true" })) as OcsShare[];
 
 async function setUp() {
-	await ocs("POST", "cloud/groups", { groupid: group });
-	await ocs("POST", "cloud/users", {
-		displayName: person.name,
-		password: `Eval-${randomUUID()}`,
-		userid: person.id,
-	});
+	await ocs("POST", "cloud/groups", { groupid: group }, admin);
+	await ocs(
+		"POST",
+		"cloud/users",
+		{
+			displayName: person.name,
+			password: `Eval-${randomUUID()}`,
+			userid: person.id,
+		},
+		admin
+	);
+	await ocs(
+		"POST",
+		"cloud/users",
+		{ password: owner.password, userid: owner.id },
+		admin
+	);
 	await dav("MKCOL", `${folder}/`);
 	await dav("MKCOL", `${folder}/Contracts/`);
 	await dav("PUT", `${folder}/Contracts/Lease 2027.md`, "Lease terms\n");
@@ -121,13 +144,16 @@ async function setUp() {
 	await ocs("POST", SHARES, { path: `/${folder}/Contracts`, shareType: "3" });
 }
 
+/** Removes the users, with the owner's files and shares, and the group. */
 async function tearDown() {
-	await dav("DELETE", `${folder}/`).catch(() => undefined);
-	await ocs("DELETE", `cloud/users/${encodeURIComponent(person.id)}`).catch(
-		() => undefined
-	);
-	await ocs("DELETE", `cloud/groups/${encodeURIComponent(group)}`).catch(
-		() => undefined
+	await Promise.all(
+		[
+			`cloud/users/${encodeURIComponent(owner.id)}`,
+			`cloud/users/${encodeURIComponent(person.id)}`,
+			`cloud/groups/${encodeURIComponent(group)}`,
+		].map((endpoint) =>
+			ocs("DELETE", endpoint, {}, admin).catch(() => undefined)
+		)
 	);
 }
 
@@ -150,15 +176,14 @@ async function main() {
 	if (!url.includes("/remote.php/")) {
 		throw new Error("WEBDAV_URL in .env is not a Nextcloud account's files");
 	}
-	await tearDown();
 	await setUp();
 	try {
 		const turn = ask(
 			PROMPT,
-			mcpConfigFor(server, url, {
-				WEBDAV_PASSWORD: password,
+			mcpConfigFor(server, ownerUrl, {
+				WEBDAV_PASSWORD: owner.password,
 				WEBDAV_ROOT: `/${folder}`,
-				WEBDAV_USERNAME: username,
+				WEBDAV_USERNAME: owner.id,
 			})
 		);
 		const text = turn.text ?? "";

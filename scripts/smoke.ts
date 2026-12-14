@@ -178,7 +178,8 @@ async function checkTools(
  * On a server that shares (Nextcloud), makes a public link to `file` through
  * the OCS Share API, checks that list_shares lists it, for the file and
  * in the listing of everything shared, and that stop_sharing turns it off;
- * elsewhere, that list_shares and stop_sharing say sharing is not available. Deleting `folder` at the end removes the share.
+ * elsewhere, that list_shares and stop_sharing say sharing is not
+ * available. Deleting `folder` at the end removes any share left.
  */
 async function checkShares(
 	client: Client,

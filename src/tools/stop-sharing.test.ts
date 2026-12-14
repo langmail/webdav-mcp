@@ -34,6 +34,14 @@ const shares = (): Record<string, object[]> => ({
 			share_with: "accounting",
 			share_with_displayname: "Accounting",
 		},
+		{
+			id: "6",
+			path: "/Work/Docs/Clients",
+			permissions: 1,
+			share_type: 0,
+			share_with: "sam",
+			share_with_displayname: "Sam Example",
+		},
 	],
 	"/Work/Docs/Clients/Contracts": [
 		{
@@ -118,24 +126,55 @@ describe("stop_sharing", () => {
 		expect(deletes(ocsCalls)).toEqual([`${SHARES}/4`, `${SHARES}/5`]);
 	});
 
-	it("stops a person by name, id or link url, and is safe to repeat", async () => {
+	it("stops by name or link url, and is safe to repeat", async () => {
 		const { ocsCalls, webdav } = server();
 		const args = {
 			path: "/Clients/Contracts",
-			with: ["sam example", "https://cloud.example.com/s/open/"],
+			with: ["For the lawyer", "https://cloud.example.com/s/open/"],
 		};
 		const first = JSON.parse(textOf(await stopSharing(webdav, args)));
 		expect(first.counts).toEqual({ stopped: 2 });
-		expect(deletes(ocsCalls)).toEqual([`${SHARES}/3`, `${SHARES}/5`]);
+		expect(deletes(ocsCalls)).toEqual([`${SHARES}/4`, `${SHARES}/5`]);
 		const again = JSON.parse(textOf(await stopSharing(webdav, args)));
 		expect(again.counts).toEqual({ not_shared: 2 });
 		expect(again.note).toBeUndefined();
-		const byId = JSON.parse(
+	});
+
+	it("matches an id and stops a share two entries name once", async () => {
+		const { ocsCalls, webdav } = server();
+		const body = JSON.parse(
+			textOf(
+				await stopSharing(webdav, {
+					path: "/Clients/Contracts",
+					with: [
+						"sam",
+						"Sam Example",
+						"link",
+						"https://cloud.example.com/s/open",
+					],
+				})
+			)
+		);
+		expect(body.counts).toEqual({ stopped: 4 });
+		expect(deletes(ocsCalls)).toEqual([
+			`${SHARES}/3`,
+			`${SHARES}/4`,
+			`${SHARES}/5`,
+		]);
+	});
+
+	it("says when the person keeps access through a folder above", async () => {
+		const { webdav } = server();
+		const body = JSON.parse(
 			textOf(
 				await stopSharing(webdav, { path: "/Clients/Contracts", with: ["sam"] })
 			)
 		);
-		expect(byId.results[0].status).toBe("not_shared");
+		expect(body.results[0]).toMatchObject({
+			status: "stopped",
+			via: "/Clients",
+		});
+		expect(body.results[0].note).toContain("/Clients above it remains");
 	});
 
 	it("refuses access that comes from a folder above, naming it", async () => {
@@ -178,7 +217,9 @@ describe("stop_sharing", () => {
 		);
 		expect(body.counts).toEqual({ failed: 1, stopped: 2 });
 		expect(body.results[0].note).toContain("HTTP 403");
-		expect(body.note).toBe(LINK_GONE);
+		expect(body.results[0].note).toContain("only by them");
+		expect(body.note).toContain(LINK_GONE);
+		expect(body.note).toContain("folder /Clients above it remains");
 		expect(deletes(ocsCalls)).toEqual([
 			`${SHARES}/3`,
 			`${SHARES}/4`,

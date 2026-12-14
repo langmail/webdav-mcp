@@ -30,7 +30,7 @@ import {
 export const LINK_GONE =
 	"A link that was turned off is gone for good: its address no longer opens anything, and sharing again makes a new address that has to be sent out again.";
 
-const DESCRIPTION = `Stop sharing a file or folder on Nextcloud or ownCloud: take away access from people, groups or email addresses, or turn off its public links. Use it for "stop sharing Contracts with Sam", "turn off the link to the budget" or "unshare this". Pass the path and, in with, who to remove as list_shares names them (a name or id), a link's url, or "link" for every link on that path; leave with out to stop every share of that path. Returns each entry's outcome (stopped, not_shared or failed) with the shares it stopped, so calling it again is safe. It stops only shares of that path itself: when the access comes from a folder above it (list_shares' via), it changes nothing and names that folder, since stopping there cuts access to everything in it; ask the user first. ${LINK_GONE} To see who can open something, use list_shares. ${NAMES_ARE_DATA}`;
+const DESCRIPTION = `Stop sharing a file or folder on Nextcloud or ownCloud: take away access from people, groups or email addresses, or turn off its public links. Use it for "stop sharing Contracts with Sam", "turn off the link to the budget" or "unshare this". Pass the path and, in with, who to remove as list_shares names them (a name or id), a link's url, or "link" for every link on that path; leave with out to stop every share of that path. Returns each entry's outcome (stopped, not_shared or failed) with the shares it stopped, so calling it again is safe. It stops only shares of that path itself: when the access comes from a folder above it (list_shares' via), it changes nothing and names that folder, since stopping there cuts access to everything in it; ask the user first. It also says when someone keeps access through such a folder after a stop. ${LINK_GONE} To see who can open something, use list_shares. ${NAMES_ARE_DATA}`;
 
 const inputSchema = z.object({
 	path: z
@@ -94,24 +94,45 @@ const idOf = (raw: OcsShare): string | undefined =>
 		? String(raw.id)
 		: undefined;
 
+/** Why one share was not stopped, and whether the server forbade it. */
+interface Refusal {
+	forbidden: boolean;
+	text: string;
+}
+
 /**
  * Removes `found` one after the other; stopped when all went, failed with
- * the server's words otherwise.
+ * the server's words otherwise. `removed` holds the ids this call already
+ * removed, so a share two entries name is removed once.
  */
-async function remove(webdav: Webdav, found: Found[]): Promise<Stop> {
+async function remove(
+	webdav: Webdav,
+	found: Found[],
+	removed: Set<string>
+): Promise<Stop> {
 	const outcomes = await inOrder(
 		found,
-		async ({ id, share }): Promise<string | undefined> => {
+		async ({ id, share }): Promise<Refusal | undefined> => {
 			if (id === undefined) {
-				return `${share.who.name}: the server gave this share no id`;
+				return {
+					forbidden: false,
+					text: `${share.who.name}: the server gave this share no id.`,
+				};
+			}
+			if (removed.has(id)) {
+				return;
 			}
 			try {
 				await webdav.ocs(`${SHARES}/${encodeURIComponent(id)}`, {}, "DELETE");
+				removed.add(id);
 			} catch (error) {
 				if (!(error instanceof WebdavError)) {
 					throw error;
 				}
-				return `${share.who.name}: ${error.message}`;
+				return {
+					forbidden: error.status === 403,
+					text: `${share.who.name}: ${error.message}`,
+				};
 			}
 		}
 	);
@@ -120,11 +141,22 @@ async function remove(webdav: Webdav, found: Found[]): Promise<Stop> {
 	if (failed.length === 0) {
 		return { shares, status: "stopped" };
 	}
+	const forbidden = failed.some((f) => f.forbidden)
+		? " A share someone else made can be stopped only by them."
+		: "";
 	return {
-		note: `The server did not stop ${failed.length === found.length ? "it" : "all of it"}. ${failed.join(" ")} A share someone else made can be stopped only by them.`,
+		note: `The server did not stop ${failed.length === found.length ? "it" : "all of it"}. ${failed.map((f) => f.text).join(" ")}${forbidden}`,
 		shares,
 		status: "failed",
 	};
+}
+
+/** Access to `path` that stays through the share of the folder `via`. */
+function remainsNote(path: string, via: string): string {
+	if (via === ABOVE_ROOT) {
+		return `Access to ${path} through a share of a folder above the folder this server can see remains; the user can stop it in the server's web interface.`;
+	}
+	return `Access to ${path} through the share of the folder ${via} above it remains. Stopping that would take away access to everything in ${via}: ask the user first.`;
 }
 
 /** The refusal for access that comes from the folder `via` above the path. */
@@ -141,13 +173,23 @@ async function stopOne(
 	path: string,
 	value: string,
 	own: Found[],
-	inherited: Found[]
+	inherited: Found[],
+	removed: Set<string>
 ): Promise<Stop> {
 	const mine = own.filter((f) => names(f.share, value));
-	if (mine.length > 0) {
-		return { with: value, ...(await remove(webdav, mine)) };
-	}
 	const above = inherited.find((f) => names(f.share, value));
+	if (mine.length > 0) {
+		const stop = await remove(webdav, mine, removed);
+		if (stop.status !== "stopped" || !above?.via) {
+			return { with: value, ...stop };
+		}
+		return {
+			with: value,
+			...stop,
+			note: remainsNote(path, above.via),
+			via: above.via,
+		};
+	}
 	if (above?.via) {
 		return {
 			note: inheritedNote(path, above.via),
@@ -204,15 +246,16 @@ export async function stopSharing(
 		);
 		const own = lists.at(-1) ?? [];
 		const inherited = lists.slice(0, -1).flat();
+		const removed = new Set<string>();
+		const vias = [...new Set(inherited.flatMap((f) => f.via ?? []))];
 		let results: Stop[];
 		if (args.with) {
 			results = await inOrder(args.with, (value) =>
-				stopOne(webdav, path, value, own, inherited)
+				stopOne(webdav, path, value, own, inherited, removed)
 			);
 		} else if (own.length > 0) {
-			results = await inOrder(own, (found) => remove(webdav, [found]));
+			results = await inOrder(own, (found) => remove(webdav, [found], removed));
 		} else {
-			const vias = [...new Set(inherited.flatMap((f) => f.via ?? []))];
 			return jsonResult({
 				counts: {},
 				note: vias.length
@@ -226,9 +269,15 @@ export async function stopSharing(
 			(r) =>
 				r.status === "stopped" && r.shares?.some((s) => s.who.type === "link")
 		);
+		// Without `with`, every share of the path went, and what comes from
+		// folders above stays.
+		const notes = [
+			...(linkGone ? [LINK_GONE] : []),
+			...(args.with ? [] : vias.map((via) => remainsNote(path, via))),
+		];
 		return jsonResult({
 			counts: countOf(results),
-			...(linkGone && { note: LINK_GONE }),
+			...(notes.length > 0 && { note: notes.join(" ") }),
 			path,
 			results,
 		});
