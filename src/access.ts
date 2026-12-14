@@ -5,8 +5,9 @@
 //   read-only    reads files and folders, and writes nothing anywhere: not
 //                on the WebDAV server, not on this computer.
 //   no-delete    also saves new files, creates folders, moves, copies and
-//                renames files, and downloads files to this computer, but
-//                never overwrites or deletes anything.
+//                renames files, downloads files to this computer and puts
+//                deleted files back from the trash, but never overwrites or
+//                deletes anything.
 //   everything   also overwrites and deletes files.
 //
 // A tool outside the level is left out of the tool list. A client may still
@@ -47,6 +48,7 @@ export const TOOL_ACCESS: Readonly<Record<string, AccessLevel>> = {
 	read_file: "read-only",
 	rename_file: "no-delete",
 	replace_file: "everything",
+	restore_deleted_files: "no-delete",
 	save_file: "no-delete",
 	search_files: "read-only",
 };
@@ -60,7 +62,7 @@ const NAMES: Record<AccessLevel, string> = {
 const ALLOWS: Record<AccessLevel, string> = {
 	everything: "",
 	"no-delete":
-		", which lets it read files, save new ones, create folders, move, copy or rename files and download files to this computer, but not overwrite or delete anything",
+		", which lets it read files, save new ones, create folders, move, copy or rename files, download files to this computer and put deleted files back, but not overwrite or delete anything",
 	"read-only":
 		", which lets it read files but not change anything on the WebDAV server or write anything to this computer",
 };

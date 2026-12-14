@@ -85,7 +85,7 @@ export const NOT_FOUND =
 	"Nothing is at this path. Look it up with list_folder or search_files.";
 
 /** What is in the way of a move or copy. */
-interface Existing {
+export interface Existing {
 	kind: "file" | "folder";
 	path: string;
 	size?: number;

@@ -58,3 +58,12 @@ When the user misses a file, look for it where it should be first; if it is
 not there, look in the trash with list_deleted_files and tell them where it
 was and when it was deleted. When it cannot list a trash, tell the user
 what it says: with no trash at all, only a backup kept elsewhere has it.
+
+## Putting deleted files back
+
+<!-- tools: restore_deleted_files, list_deleted_files -->
+
+Restore only what the user asked for: "the lease PDF" is one item, even
+when other files from the same folder sit in the trash with it. Then tell
+them where it is now. When something is at its old path already, ask
+before renaming anything.

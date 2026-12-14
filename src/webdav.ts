@@ -57,6 +57,8 @@ export interface DeletedEntry {
 	path: string;
 	/** Bytes; for a folder, everything in it. */
 	size?: number | undefined;
+	/** Its own name in the trash, which restoreFromTrash needs. */
+	trashName: string;
 }
 
 /**
@@ -208,6 +210,13 @@ function parseTrash(config: WebdavConfig, trash: URL, xml: string) {
 		if (!(href && isInTrash(trash, href))) {
 			continue;
 		}
+		// A folder's href ends in a slash.
+		const trashName = decodeURIComponent(
+			new URL(href, trash).pathname
+				.split("/")
+				.filter((s) => s !== "")
+				.at(-1) ?? ""
+		);
 		const props = okProps(response);
 		const location = text(props["trashbin-original-location"]);
 		const path = location && accountPathToPath(config, location);
@@ -226,6 +235,7 @@ function parseTrash(config: WebdavConfig, trash: URL, xml: string) {
 			name: text(props["trashbin-filename"]) ?? entry.name,
 			path,
 			size: Number.isFinite(size) ? size : undefined,
+			trashName,
 		});
 	}
 	return entries;
@@ -301,6 +311,13 @@ export interface Webdav {
 			headers?: HeadersInit;
 		}
 	) => Promise<Response>;
+	/**
+	 * Moves `item`, from listTrash, back to where it was. Nextcloud puts it
+	 * under a renamed copy when that path is taken, and in the account's top
+	 * folder when the folder it was in is gone, so check both first. Throws
+	 * a WebdavError when the server refuses.
+	 */
+	restoreFromTrash: (item: DeletedEntry) => Promise<void>;
 	/**
 	 * The files and folders `query` finds with SEARCH, or undefined when the
 	 * server offers no SEARCH (asked once, with OPTIONS). Throws a WebdavError
@@ -461,21 +478,22 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 	};
 
 	/**
-	 * PROPFIND Depth 1 of Nextcloud's trash, which sits above the root
-	 * (trashUrl), so a redirect is never followed.
+	 * One request to Nextcloud's trash, which sits above the root
+	 * (trashUrl), so a redirect is never followed. `refused` is the message
+	 * for a status other than 2xx.
 	 */
-	const toTrash = async (url: URL): Promise<Response> => {
+	const toTrash = async (
+		url: URL,
+		init: { body?: string; headers: Record<string, string>; method: string },
+		refused: (status: number) => string
+	): Promise<Response> => {
 		const config = configOrThrow();
 		let response: Response;
 		try {
 			response = await fetchImpl(url, {
-				body: TRASH_BODY,
-				headers: {
-					Authorization: basicAuth(config),
-					"Content-Type": "application/xml; charset=utf-8",
-					Depth: "1",
-				},
-				method: "PROPFIND",
+				body: init.body ?? null,
+				headers: { Authorization: basicAuth(config), ...init.headers },
+				method: init.method,
 				redirect: "manual",
 			});
 		} catch (error) {
@@ -486,10 +504,7 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 			);
 		}
 		if (!response.ok) {
-			throw new WebdavError(
-				`The WebDAV server answered the request for its trash with HTTP ${response.status}, so it cannot be listed here. Nothing was changed. The user can look in the trash in the server's web interface.`,
-				response.status
-			);
+			throw new WebdavError(refused(response.status), response.status);
 		}
 		return response;
 	};
@@ -560,11 +575,45 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 			if (!url) {
 				return { status: "unreachable" };
 			}
-			const response = await toTrash(url);
+			const response = await toTrash(
+				url,
+				{
+					body: TRASH_BODY,
+					headers: {
+						"Content-Type": "application/xml; charset=utf-8",
+						Depth: "1",
+					},
+					method: "PROPFIND",
+				},
+				(status) =>
+					`The WebDAV server answered the request for its trash with HTTP ${status}, so it cannot be listed here. Nothing was changed. The user can look in the trash in the server's web interface.`
+			);
 			return {
 				entries: parseTrash(config, url, await response.text()),
 				status: "ok",
 			};
+		},
+		async restoreFromTrash(item) {
+			const trash = trashUrl(configOrThrow());
+			if (!trash) {
+				throw new WebdavError(
+					"The trash cannot be reached through this WEBDAV_URL. Nothing was changed."
+				);
+			}
+			const name = encodeURIComponent(item.trashName);
+			// Nextcloud restores an item when it is moved to its restore folder,
+			// next to the trash.
+			await toTrash(
+				new URL(name, trash),
+				{
+					// No Overwrite: F, which Nextcloud refuses here with 412; the
+					// caller checks the path is free.
+					headers: { Destination: new URL(`../restore/${name}`, trash).href },
+					method: "MOVE",
+				},
+				(status) =>
+					`The WebDAV server answered the request to restore ${item.path} from its trash with HTTP ${status}. Nothing was restored. The user can restore it from the trash in the server's web interface.`
+			);
 		},
 		async search(query) {
 			const config = configOrThrow();

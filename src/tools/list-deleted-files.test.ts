@@ -19,6 +19,7 @@ const deleted = (
 	name: path.split("/").at(-1) ?? "",
 	path,
 	size: 10,
+	trashName: `${path.split("/").at(-1)}.d1`,
 	...extra,
 });
 

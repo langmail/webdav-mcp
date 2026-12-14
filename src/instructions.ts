@@ -44,6 +44,10 @@ const SECTIONS: readonly Section[] = [
 		text: "To find a file the user deleted, use list_deleted_files: it lists what is in the server's trash, with where each item was and when it was deleted; tell the user what it says when it cannot list one.",
 		tools: ["list_deleted_files"],
 	},
+	{
+		text: "To bring deleted files back, pass every path list_deleted_files returned to restore_deleted_files in one call: it puts each back where it was and never replaces what is there.",
+		tools: ["restore_deleted_files", "list_deleted_files"],
+	},
 ];
 
 const SAFETY =
