@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WebdavConfig } from "./config.js";
 import { readConfig } from "./config.js";
 import {
+	accountPathToPath,
 	capabilitiesUrl,
 	hrefToPath,
 	isUnderRoot,
@@ -9,6 +10,7 @@ import {
 	PathError,
 	resolvePath,
 	searchArbiterCandidates,
+	trashUrl,
 } from "./paths.js";
 
 function config(root?: string): WebdavConfig {
@@ -268,5 +270,52 @@ describe("capabilitiesUrl", () => {
 
 	it("is undefined for other servers", () => {
 		expect(urlFor("https://dav.example.com/dav/")).toBeUndefined();
+	});
+});
+
+describe("the Nextcloud trash", () => {
+	const nextcloud = (WEBDAV_URL: string, WEBDAV_ROOT?: string) => {
+		const result = readConfig({
+			WEBDAV_PASSWORD: "secret",
+			WEBDAV_ROOT,
+			WEBDAV_URL,
+			WEBDAV_USERNAME: "alex",
+		});
+		if (!result.ok) {
+			throw new Error(result.error);
+		}
+		return result.config;
+	};
+
+	it("is under the account's trashbin, next to its files", () => {
+		expect(
+			trashUrl(
+				nextcloud(
+					"https://cloud.example.com/nc/remote.php/dav/files/a%40b/Work/"
+				)
+			)?.href
+		).toBe("https://cloud.example.com/nc/remote.php/dav/trashbin/a%40b/trash/");
+		expect(
+			trashUrl(nextcloud("https://cloud.example.com/remote.php/webdav/"))
+		).toBeUndefined();
+		expect(trashUrl(config())).toBeUndefined();
+	});
+
+	it("turns where an item was in the account into a path under the root", () => {
+		const url = "https://cloud.example.com/remote.php/dav/files/alex/";
+		expect(accountPathToPath(nextcloud(url), "Work/a.txt")).toBe("/Work/a.txt");
+		expect(
+			accountPathToPath(nextcloud(`${url}My%20Work/`), "My Work/a.txt")
+		).toBe("/a.txt");
+		expect(
+			accountPathToPath(nextcloud(url, "Work/Q&A"), "Work/Q&A/b/c.pdf")
+		).toBe("/b/c.pdf");
+		expect(accountPathToPath(nextcloud(url, "Work"), "Private/a.txt")).toBe(
+			undefined
+		);
+		expect(accountPathToPath(nextcloud(url, "Work"), "Work/../x")).toBe(
+			undefined
+		);
+		expect(accountPathToPath(config(), "Work/a.txt")).toBeUndefined();
 	});
 });

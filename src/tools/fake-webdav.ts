@@ -4,7 +4,7 @@
 // and If-None-Match), DELETE, and MOVE and COPY, which refuse to replace
 // anything when sent Overwrite: F.
 
-import type { Entry, SearchQuery, Webdav } from "../webdav.js";
+import type { DeletedEntry, Entry, SearchQuery, Webdav } from "../webdav.js";
 import { WebdavError } from "../webdav.js";
 
 /** A file (with a modified time) or a folder (path ending in /). */
@@ -32,8 +32,8 @@ export function fakeWebdav(
 		/** Path → the status MOVE, COPY or DELETE of it answers, such as 207 or 423. */
 		transferStatus?: Record<string, number>;
 		search?: (query: SearchQuery) => Promise<Entry[] | undefined>;
-		/** Whether the server reports a trash. */
-		trash?: boolean;
+		/** Whether the server reports a trash, or the items in a fake one. */
+		trash?: boolean | DeletedEntry[];
 	} = {}
 ) {
 	const all = [entry("/"), ...entries];
@@ -165,7 +165,20 @@ export function fakeWebdav(
 		return Promise.resolve(new Response(null, { status: 204 }));
 	};
 	const webdav: Webdav = {
-		keepsTrash: () => Promise.resolve(options.trash ?? false),
+		capabilities: () =>
+			Promise.resolve({
+				undelete: Boolean(options.trash),
+				versioning: false,
+			}),
+		listTrash: () =>
+			Promise.resolve(
+				options.trash
+					? {
+							entries: options.trash === true ? [] : options.trash,
+							status: "ok" as const,
+						}
+					: { status: "no_trash" as const }
+			),
 		propfind(path, depth) {
 			listed.push(path);
 			const self = all.find((e) => e.path === path);
