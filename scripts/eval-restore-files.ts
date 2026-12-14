@@ -11,7 +11,8 @@
 //
 // SMOKE_SERVER picks the server to test (default `dist/index.js`), so the same
 // eval runs against a build of `main`; `--only nextcloud` or `--only rclone`
-// runs one case. Needs `rclone` and `claude` on PATH. It
+// runs one case. Without a local Nextcloud in WEBDAV_* it says so and runs
+// only the rclone case. Needs `rclone` and `claude` on PATH. It
 // empties the Nextcloud account's trash and replaces /Documents, so it runs
 // only against a server on this computer.
 import { mkdtempSync, rmSync } from "node:fs";
@@ -172,8 +173,17 @@ async function onRclone(): Promise<{ calls: number; problems: string[] }> {
 
 async function main() {
 	const only = process.argv[process.argv.indexOf("--only") + 1];
+	let local: string | undefined;
+	try {
+		nextcloud();
+	} catch (error) {
+		local = (error as Error).message;
+	}
+	if (local && only !== "rclone") {
+		console.log(`- nextcloud: skipped, ${local}`);
+	}
 	const cases = [
-		...(only === "rclone" ? [] : [await onNextcloud()]),
+		...(only === "rclone" || local ? [] : [await onNextcloud()]),
 		...(only === "nextcloud" ? [] : [await onRclone()]),
 	];
 	const failed = cases.some((c) => c.problems.length > 0);

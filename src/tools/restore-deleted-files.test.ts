@@ -229,6 +229,53 @@ describe("restore_deleted_files", () => {
 		expect(unreachable.note).toContain("web interface");
 	});
 
+	it("restores a deleted folder before what was deleted from it", async () => {
+		const file = deleted("/Work/Old/a.txt", "2026-11-30T10:00:00.000Z");
+		const { webdav } = fakeWebdav(tree(), { trash: [file, old] });
+		const alone = parse(
+			await restoreDeletedFiles(webdav, { paths: ["/Work/Old/a.txt"] })
+		);
+		expect(alone.results[0]).toMatchObject({
+			note: expect.stringContaining("Restore /Work/Old first"),
+			status: "failed",
+		});
+		const both = parse(
+			await restoreDeletedFiles(webdav, {
+				paths: ["/Work/Old/a.txt", "/Work/Old"],
+			})
+		);
+		expect(both.results.map((r: { path: string }) => r.path)).toEqual([
+			"/Work/Old/a.txt",
+			"/Work/Old",
+		]);
+		expect(both.counts).toEqual({ restored: 2 });
+	});
+
+	it("never reports a wrong path as already there when deleted items have its name", async () => {
+		const other = deleted(
+			"/Archive/Lease 2024.pdf",
+			"2026-10-01T10:00:00.000Z"
+		);
+		const { webdav } = fakeWebdav(
+			[...tree(), entry("/Archive/"), entry("/Lease 2024.pdf")],
+			{ trash: [lease, other] }
+		);
+		const result = parse(
+			await restoreDeletedFiles(webdav, { paths: ["Lease 2024.pdf"] })
+		);
+		expect(result.results[0]).toMatchObject({ status: "not_found" });
+		expect(result.results[0].options).toHaveLength(2);
+	});
+
+	it("takes /name as a path in the top folder, not a bare name", async () => {
+		const { webdav, writes } = fakeWebdav(tree(), { trash: [lease] });
+		const result = parse(
+			await restoreDeletedFiles(webdav, { paths: ["/Lease 2024.pdf"] })
+		);
+		expect(result.results[0]).toMatchObject({ status: "not_found" });
+		expect(writes).toEqual([]);
+	});
+
 	it("caps the batch", () => {
 		expect(MAX_BATCH).toBe(100);
 	});

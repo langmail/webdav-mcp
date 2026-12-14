@@ -82,12 +82,33 @@ function resolve(
 	const name = fold(nameOf(path));
 	const named = trash.filter((t) => fold(t.name) === name).sort(newestFirst);
 	const paths = new Set(named.map((t) => t.path));
-	// A bare name is a path in the top folder.
+	// A bare name has no slash; "/a.pdf" is a path in the top folder.
 	const [only] = named;
-	if (only && paths.size === 1 && path.lastIndexOf("/") === 0) {
+	if (only && paths.size === 1 && !raw.includes("/")) {
 		return { item: only, path: only.path };
 	}
 	return { options: named, path };
+}
+
+/** The deleted folder nearest above `path`, which restoring brings its folder back. */
+function deletedFolderAbove(
+	trash: readonly DeletedEntry[],
+	path: string
+): string | undefined {
+	for (let at = parentOf(path); at !== "/"; at = parentOf(at)) {
+		if (trash.some((t) => t.isFolder && t.path === at)) {
+			return at;
+		}
+	}
+}
+
+/** Segments in a path, so folders restore before what was in them. */
+function depthOf(raw: string): number {
+	try {
+		return normalizePath(raw).split("/").length;
+	} catch {
+		return 0;
+	}
 }
 
 async function restoreOne(
@@ -103,7 +124,7 @@ async function restoreOne(
 			const options = found.options.length
 				? { options: found.options.map(optionOf) }
 				: {};
-			if (await entryAt(webdav, path)) {
+			if (found.options.length === 0 && (await entryAt(webdav, path))) {
 				return {
 					note: "Nothing deleted from this path is in the trash, and something is at it: probably restored by an earlier call.",
 					...options,
@@ -138,9 +159,12 @@ async function restoreOne(
 			};
 		}
 		if (!parent?.isFolder) {
+			const folder = deletedFolderAbove(trash, path);
 			return {
 				kind,
-				note: `The folder it was in, ${parentOf(path)}, is gone, so it stays in the trash. Create the folder with create_folder, then call again.`,
+				note: folder
+					? `The folder it was in is gone, and ${folder} is in the trash, so it stays there. Restore ${folder} first, then call again if it is still missing.`
+					: `The folder it was in, ${parentOf(path)}, is gone, so it stays in the trash. Create the folder with create_folder, then call again.`,
 				path,
 				status: "failed",
 			};
@@ -168,9 +192,16 @@ export async function restoreDeletedFiles(
 			});
 		}
 		const entries = [...trash.entries];
-		const results = await inOrder(args.paths, (path) =>
-			restoreOne(webdav, entries, path)
-		);
+		// Shallower paths first, so a deleted folder is back before what was
+		// deleted from it; the results keep the order the paths came in.
+		const order = args.paths
+			.map((path, index) => ({ index, path }))
+			.sort((a, b) => depthOf(a.path) - depthOf(b.path));
+		const done = await inOrder(order, async ({ index, path }) => ({
+			index,
+			result: await restoreOne(webdav, entries, path),
+		}));
+		const results = done.sort((a, b) => a.index - b.index).map((d) => d.result);
 		return jsonResult({ counts: countOf(results), results });
 	} catch (error) {
 		return failure(error);
