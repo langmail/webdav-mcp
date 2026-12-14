@@ -28,7 +28,7 @@ const KEY = "confirm";
 export type Confirmation =
 	/** The user answered `question`. */
 	| { answer: "accept" | "cancel" | "decline" }
-	/** The client cannot ask the user: it declared no elicitation. */
+	/** The client cannot ask the user: it declared no form elicitation. */
 	| { answer: "unsupported" }
 	/** Return this from the handler; it runs again with the answer. */
 	| { ask: InputRequiredResult };
@@ -58,7 +58,9 @@ export function confirm(
 	ctx: ServerContext,
 	question: string
 ): Confirmation {
-	if (!clientCapabilities(server, ctx)?.elicitation) {
+	const elicitation = clientCapabilities(server, ctx)?.elicitation;
+	// An empty object means form mode, from before elicitation had modes.
+	if (!(elicitation && (elicitation.form || !elicitation.url))) {
 		return { answer: "unsupported" };
 	}
 	const response = inputResponse(ctx.mcpReq.inputResponses, KEY);

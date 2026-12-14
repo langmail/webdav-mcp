@@ -51,6 +51,15 @@ describe("confirm", () => {
 		expect(result).toHaveProperty("ask.requestState", "New?");
 	});
 
+	it("needs form elicitation, not only URL mode", () => {
+		const urlOnly = {
+			server: { getClientCapabilities: () => ({ elicitation: { url: {} } }) },
+		} as unknown as McpServer;
+		expect(confirm(urlOnly, ctx(undefined), "Allow?")).toEqual({
+			answer: "unsupported",
+		});
+	});
+
 	it("says when the client declared no elicitation", () => {
 		const none = {
 			server: { getClientCapabilities: () => ({}) },

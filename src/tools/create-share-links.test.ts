@@ -177,29 +177,53 @@ describe("create_share_links", () => {
 		});
 	});
 
-	it.each(["decline", "cancel"] as const)(
-		"shares nothing when the user answers %s",
-		async (answer) => {
-			const fake = server();
-			const { call, questions } = await connect(fake.webdav, answer);
-			const body = JSON.parse(
-				(await call({ paths: ["/Wedding Photos", "/Budget.ods"] })).text
-			);
-			expect(questions).toHaveLength(1);
-			expect(questions[0]).toContain("/Wedding Photos (folder)");
-			expect(questions[0]).toContain("/Budget.ods (file)");
-			expect(body.counts).toEqual({ declined: 2 });
-			expect(body.note).toBe(DECLINED);
-			expect(fake.posted).toEqual([]);
-		}
-	);
+	const ERAS = [
+		["2025-era initialize", false],
+		["2026-07-28", true],
+	] as const;
 
-	it("refuses when the client cannot ask the user", async () => {
-		const fake = server();
+	describe.each(ERAS)("over %s", (_era, modern) => {
+		it.each(["decline", "cancel"] as const)(
+			"shares nothing when the user answers %s",
+			async (answer) => {
+				const fake = server();
+				const { call, questions } = await connect(fake.webdav, answer, modern);
+				const body = JSON.parse(
+					(await call({ paths: ["/Wedding Photos", "/Budget.ods"] })).text
+				);
+				expect(questions).toHaveLength(1);
+				expect(questions[0]).toContain("/Wedding Photos (folder)");
+				expect(questions[0]).toContain("/Budget.ods (file)");
+				expect(body.counts).toEqual({ declined: 2 });
+				expect(body.note).toBe(DECLINED);
+				expect(fake.posted).toEqual([]);
+			}
+		);
+
+		it("refuses when the client cannot ask the user", async () => {
+			const fake = server();
+			const { call } = await connect(fake.webdav, "none", modern);
+			const { isError, text } = await call({ paths: ["/Wedding Photos"] });
+			expect(isError).toBe(true);
+			expect(text).toBe(CANNOT_ASK);
+			expect(fake.posted).toEqual([]);
+		});
+	});
+
+	it("returns reused links when the client cannot ask about the rest", async () => {
+		const fake = server(open, {
+			"/Work/Budget.ods": [
+				{ permissions: 1, share_type: 3, url: "https://cloud.example.com/s/b" },
+			],
+		});
 		const { call } = await connect(fake.webdav, "none");
-		const { isError, text } = await call({ paths: ["/Wedding Photos"] });
-		expect(isError).toBe(true);
-		expect(text).toBe(CANNOT_ASK);
+		const { isError, text } = await call({
+			paths: ["/Budget.ods", "/Wedding Photos"],
+		});
+		expect(isError).toBe(false);
+		const body = JSON.parse(text);
+		expect(body.counts).toEqual({ already_shared: 1, failed: 1 });
+		expect(body.note).toBe(CANNOT_ASK);
 		expect(fake.posted).toEqual([]);
 	});
 
@@ -230,6 +254,23 @@ describe("create_share_links", () => {
 		await call({ access: "edit", paths: ["/Wedding Photos"] });
 		expect(questions).toHaveLength(1);
 		expect(fake.posted[0]?.permissions).toBe("15");
+	});
+
+	it("asks again for a link that ends when none was asked to", async () => {
+		const fake = server(open, {
+			"/Work/Budget.ods": [
+				{
+					expiration: "2026-12-20 00:00:00",
+					permissions: 1,
+					share_type: 3,
+					url: "https://cloud.example.com/s/soon",
+				},
+			],
+		});
+		const { call, questions } = await connect(fake.webdav, "accept");
+		const body = JSON.parse((await call({ paths: ["/Budget.ods"] })).text);
+		expect(questions).toHaveLength(1);
+		expect(body.results[0]).toMatchObject({ status: "created" });
 	});
 
 	it("follows the server's password and expiry rules from its capabilities", async () => {

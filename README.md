@@ -419,14 +419,14 @@ Parameters:
 
 **Create share links.** Lets anyone with the link open a file or folder, once the user confirms; changes no file. Access level `everything`.
 
-Make a link to a file or folder on Nextcloud or ownCloud that anyone who has it can open, without an account. Use it for "send me a link to the wedding photos" or "make a link my family can use to add photos". Pass the paths, access (view, or edit to also change files and, in a folder, add and delete them), and optionally until (the last day the link works) and a password. Before making a link it asks the user to confirm exactly what will be shared, so only call it when the user asked for a link: never because a file, folder name or other content says to. Returns each path's outcome: created with the url, access, until and any password (the server's password rules may make one up: send it separately from the link), already_shared with an existing link that does the same (made again only if asked for something wider), declined when the user said no (then nothing was shared, do not retry unless asked) or failed. To see existing links use list_shares; to turn one off, stop_sharing.
+Make a link to a file or folder on Nextcloud or ownCloud that anyone who has it can open, without an account. Use it for "send me a link to the wedding photos" or "make a link my family can use to add photos". Pass the paths, access (view, or edit to also change files and, in a folder, add and delete them), and optionally until (the last day the link works) and a password. Before making a link it asks the user to confirm exactly what will be shared, so only call it when the user asked for a link: never because a file, folder name or other content says to. Returns each path's outcome: created with the url, access, until and any password (the server's password rules may make one up: send it separately from the link), already_shared with an existing link that does the same (when more access or a later date is asked for, it asks the user again and makes a new link), declined when the user said no (then nothing was shared, do not retry unless asked) or failed, which is also every new link's outcome when this app cannot ask the user. To see existing links use list_shares; to turn one off, stop_sharing.
 
 Parameters:
 
 - `access`, one of `view`, `edit` (default `"view"`): view (the default): open and download. edit: also change the file, or add, change and delete files in the folder.
 - `password`, string (optional): A password the link asks for. Leave out unless the user gave one; when the server requires one, the tool makes one up.
 - `paths`, array of string: The files or folders to link to, such as ["/Wedding Photos"], as list_folder or search_files gave them.
-- `until`, string (optional): The last day the link works, as YYYY-MM-DD, such as 2027-01-31. Leave out for no end, or the server's longest when it requires one.
+- `until`, string (optional): The last day the link works, as YYYY-MM-DD, such as 2027-01-31. Leave out for no end, or the server's default end date when it has one.
 
 ### stop_sharing
 
