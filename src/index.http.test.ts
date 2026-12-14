@@ -151,6 +151,11 @@ describe("main --http", () => {
 			["--access", "read-only"],
 			async (client) => (await client.listTools()).tools.map((t) => t.name)
 		);
-		expect(names.sort()).toEqual(["list_folder", "read_file", "search_files"]);
+		expect(names.sort()).toEqual([
+			"list_deleted_files",
+			"list_folder",
+			"read_file",
+			"search_files",
+		]);
 	});
 });

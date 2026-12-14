@@ -1,3 +1,20 @@
+# [1.0.0](https://github.com/langmail/webdav-mcp/compare/v0.3.0...v1.0.0) (2026-12-14)
+
+
+* feat(access)!: write nothing to this computer at read-only ([#52](https://github.com/langmail/webdav-mcp/issues/52)) ([f3cb16d](https://github.com/langmail/webdav-mcp/commit/f3cb16d9c912417b4a90f5622cceba8500667a04)), closes [#24](https://github.com/langmail/webdav-mcp/issues/24)
+
+
+### BREAKING CHANGES
+
+* at the read-only access level, download_file is no longer
+offered. Start the server with --access no-delete (or MCP_ACCESS=no-delete)
+to download files to this computer.
+
+
+Claude-Session: https://claude.ai/code/session_01GUiShGHaTVoM1VdQoFhf9u
+
+Co-authored-by: Claude <noreply@anthropic.com>
+
 # [0.3.0](https://github.com/langmail/webdav-mcp/compare/v0.2.0...v0.3.0) (2026-12-08)
 
 

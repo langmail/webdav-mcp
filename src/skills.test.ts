@@ -11,10 +11,11 @@ const SKILL = /skill/iu;
 const HEADING = /^## .*/gmu;
 const FINDING = "## Finding the file the user means";
 const SAVING = "## Saving where the user would";
+const BACK = "## Bringing files back";
 const SECTIONS_AT: Record<AccessLevel, string[]> = {
-	everything: [FINDING, SAVING, "## Changing a file", "## Deleting"],
-	"no-delete": [FINDING, SAVING],
-	"read-only": [FINDING],
+	everything: [FINDING, SAVING, "## Changing a file", "## Deleting", BACK],
+	"no-delete": [FINDING, SAVING, BACK],
+	"read-only": [FINDING, BACK],
 };
 const LEVELS: readonly AccessLevel[] = ["read-only", "no-delete", "everything"];
 

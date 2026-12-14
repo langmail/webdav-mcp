@@ -6,7 +6,8 @@
 // list_folder and search_files tools find the file in it and read_file reads
 // it, and create_folder, save_file, download_file, move_files, copy_files
 // and rename_file write without replacing anything, replace_file replaces
-// only the version it was given and delete_files deletes. Everything it
+// only the version it was given, delete_files deletes and list_deleted_files
+// finds a deleted file in the trash, or says the server keeps none. Everything it
 // creates sits in one `webdav-mcp-smoke-<uuid>`
 // folder, deleted at the end, and one local temporary folder.
 
@@ -316,6 +317,37 @@ async function checkReplaceAndDelete(
 			deleted_to: JSON.parse(deleted).deleted_to,
 		}
 	);
+	await checkTrash(client, notes, JSON.parse(deleted).deleted_to);
+}
+
+/**
+ * list_deleted_files finds `deleted` in the trash when delete_files said it
+ * went there, and otherwise says the server keeps no trash.
+ */
+async function checkTrash(client: Client, deleted: string, deletedTo: string) {
+	const folder = deleted.slice(0, deleted.lastIndexOf("/"));
+	const name = deleted.slice(deleted.lastIndexOf("/") + 1);
+	const listed = JSON.parse(
+		await callOk(client, "list_deleted_files", { folder, name })
+	);
+	if (deletedTo === "trash") {
+		const found = listed.entries?.find(
+			(f: { path: string }) => f.path === deleted
+		);
+		if (!(found?.deleted && found.kind === "text")) {
+			throw new Error(
+				`list_deleted_files did not find ${deleted}: ${JSON.stringify(listed)}`
+			);
+		}
+		log("list_deleted_files found the deleted file in the trash", found);
+		return;
+	}
+	if (!listed.note?.includes("keeps no trash")) {
+		throw new Error(
+			`list_deleted_files did not say there is no trash: ${JSON.stringify(listed)}`
+		);
+	}
+	log("list_deleted_files said the server keeps no trash");
 }
 
 /** The statuses in a move_files or copy_files result. */
