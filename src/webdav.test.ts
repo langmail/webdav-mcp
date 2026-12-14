@@ -524,6 +524,18 @@ describe("ocs", () => {
 		expect(calls[0]?.headers.get("authorization")).toContain("Basic ");
 	});
 
+	it("sends another method when asked", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			Response.json({ ocs: { data: [], meta: { status: "ok" } } })
+		);
+		await createWebdav(nextcloud, fetchImpl).ocs(`${SHARES}/7`, {}, "DELETE");
+		expect(calls[0]?.method).toBe("DELETE");
+		expect(calls[0]?.url).toBe(
+			"https://cloud.example.com/nc/ocs/v2.php/apps/files_sharing/api/v1/shares/7?format=json"
+		);
+		expect(calls[0]?.redirect).toBe("manual");
+	});
+
 	it("turns an OCS error into a message", async () => {
 		const { fetchImpl } = stubFetch(
 			Response.json(
