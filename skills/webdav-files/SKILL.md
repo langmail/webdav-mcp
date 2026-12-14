@@ -1,6 +1,6 @@
 ---
 name: webdav-files
-description: "Use when working with the user's files on their WebDAV server (Nextcloud, a NAS) through the webdav tools: finding the file they mean and, where their access level allows, saving, changing or deleting files the way they would themselves."
+description: "Use when working with the user's files on their WebDAV server (Nextcloud, a NAS) through the webdav tools: finding the file they mean and, where their access level allows, saving, changing or deleting files the way they would themselves, and seeing who they are shared with."
 ---
 # Working with the user's files
 
@@ -67,3 +67,13 @@ Restore only what the user asked for: "the lease PDF" is one item, even
 when other files from the same folder sit in the trash with it. Then tell
 them where it is now. When something is at its old path already, ask
 before renaming anything.
+
+## Sharing
+
+<!-- tools: list_shares -->
+
+When the user asks who can see a file, answer for that file with
+list_shares and name everyone it returns, including access that comes from
+a folder above it (its `via`), and say when a link is public without a
+password. Say too that a file someone else shared with the user can have
+shares by its owner that are not listed.

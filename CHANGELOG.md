@@ -1,3 +1,10 @@
+# [1.1.0](https://github.com/langmail/webdav-mcp/compare/v1.0.0...v1.1.0) (2026-12-14)
+
+
+### Features
+
+* let the agent find deleted files in the trash ([#64](https://github.com/langmail/webdav-mcp/issues/64)) ([9e910b5](https://github.com/langmail/webdav-mcp/commit/9e910b52b132c8787d3efd1f95d518a6545259f3))
+
 # [1.0.0](https://github.com/langmail/webdav-mcp/compare/v0.3.0...v1.0.0) (2026-12-14)
 
 
