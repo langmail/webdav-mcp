@@ -5,7 +5,13 @@
 // anything when sent Overwrite: F.
 
 import { readConfig } from "../config.js";
-import type { Capabilities, Entry, SearchQuery, Webdav } from "../webdav.js";
+import type {
+	Capabilities,
+	DeletedEntry,
+	Entry,
+	SearchQuery,
+	Webdav,
+} from "../webdav.js";
 import { WebdavError } from "../webdav.js";
 
 /** A file (with a modified time) or a folder (path ending in /). */
@@ -44,8 +50,8 @@ export function fakeWebdav(
 		) => unknown;
 		/** The server's sharing settings, when it shares. */
 		sharing?: Capabilities["sharing"];
-		/** Whether the server reports a trash. */
-		trash?: boolean;
+		/** Whether the server reports a trash, or the items in a fake one. */
+		trash?: boolean | DeletedEntry[];
 		/** The capabilities lookup failed. */
 		unanswered?: boolean;
 	} = {}
@@ -183,7 +189,8 @@ export function fakeWebdav(
 	const webdav: Webdav = {
 		capabilities: () =>
 			Promise.resolve({
-				trash: options.trash ?? false,
+				undelete: Boolean(options.trash),
+				versioning: false,
 				...(options.sharing && { sharing: options.sharing }),
 				...(options.unanswered && { unanswered: true as const }),
 			}),
@@ -200,6 +207,15 @@ export function fakeWebdav(
 			}
 			return result.config;
 		},
+		listTrash: () =>
+			Promise.resolve(
+				options.trash
+					? {
+							entries: options.trash === true ? [] : options.trash,
+							status: "ok" as const,
+						}
+					: { status: "no_trash" as const }
+			),
 		ocs(endpoint, params = {}) {
 			ocsCalls.push({ endpoint, params });
 			if (!options.ocs) {
