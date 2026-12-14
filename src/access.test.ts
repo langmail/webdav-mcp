@@ -95,7 +95,7 @@ describe("restrictToAccess", () => {
 			"delete_thing is not available: the user started this server with No delete access"
 		);
 		expect(JSON.stringify(result.content)).toContain("Nothing was changed.");
-		expect(JSON.stringify(result.content)).toContain("--access");
+		expect(JSON.stringify(result.content)).toContain("--access everything");
 	});
 
 	it("runs a tool the level offers", async () => {
@@ -137,5 +137,20 @@ describe("createServer", () => {
 		expect(tools.map((t) => t.name).sort()).toEqual(
 			Object.keys(TOOL_ACCESS).sort()
 		);
+	});
+
+	it("writes nothing to this computer at read-only: download_file is left out", async () => {
+		const client = await connect(
+			await createServer("read-only", createWebdav({}))
+		);
+		const { tools } = await client.listTools();
+		expect(tools.map((t) => t.name)).not.toContain("download_file");
+		expect(client.getInstructions()).not.toContain("download_file");
+		const result = await client.callTool({
+			arguments: { localPath: "~/Downloads", path: "/a.pdf" },
+			name: "download_file",
+		});
+		expect(result.isError).toBe(true);
+		expect(JSON.stringify(result.content)).toContain("--access no-delete");
 	});
 });

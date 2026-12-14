@@ -20,7 +20,7 @@ const END = "<!-- TOOLS:END -->";
 const LEVEL_TEXT: Record<string, string> = {
 	everything: "Can overwrite or delete files. Access level `everything`.",
 	"no-delete":
-		"Adds, moves or renames files, never overwrites or deletes. Access level `no-delete` and above.",
+		"Adds, moves or renames files, or downloads them to this computer, never overwrites or deletes. Access level `no-delete` and above.",
 	"read-only":
 		"Reads only; changes nothing on the WebDAV server. Every access level.",
 };
