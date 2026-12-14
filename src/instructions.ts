@@ -49,6 +49,10 @@ const SECTIONS: readonly Section[] = [
 		text: "To find a file the user deleted, use list_deleted_files: it lists what is in the server's trash, with where each item was and when it was deleted; tell the user what it says when it cannot list one.",
 		tools: ["list_deleted_files"],
 	},
+	{
+		text: 'For "who can see this?" or "what have I shared?", use list_shares: it names the people, groups, email addresses and links that can open a file or folder, including through a folder above it, on Nextcloud and ownCloud, and says when a server has no sharing.',
+		tools: ["list_shares"],
+	},
 ];
 
 const SAFETY =
