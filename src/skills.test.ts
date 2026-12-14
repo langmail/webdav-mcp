@@ -21,6 +21,7 @@ const SECTIONS_AT: Record<AccessLevel, string[]> = {
 		BACK,
 		"## Sharing",
 		"## Stopping sharing",
+		"## Making links",
 	],
 	"no-delete": [FINDING, SAVING, BACK],
 	"read-only": [FINDING, BACK],

@@ -54,6 +54,7 @@
 		"eval:read-file": "npm run build && tsx scripts/eval-read-file.ts",
 		"eval:save-file": "npm run build && tsx scripts/eval-save-file.ts",
 		"eval:share-files": "npm run build && tsx --env-file=.env scripts/eval-share-files.ts",
+		"eval:share-links": "npm run build && tsx --env-file=.env scripts/eval-share-links.ts",
 		"eval:skill": "npm run build && tsx scripts/eval-skill.ts",
 		"fix": "ultracite fix",
 		"knip": "knip",

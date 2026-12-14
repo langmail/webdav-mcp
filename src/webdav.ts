@@ -259,10 +259,19 @@ export const escapeXml = (value: string): string =>
 export interface Capabilities {
 	/** Set when the server lets the user share files through its OCS Share API. */
 	sharing?: {
+		/**
+		 * The days a new link lasts when no date is given (the server's
+		 * default expiry), and with linkExpiryEnforced the most it may last.
+		 */
+		linkDays?: number;
 		/** Every new link must expire. */
 		linkExpiryEnforced: boolean;
 		/** Every new link must have a password. */
 		linkPasswordEnforced: boolean;
+		/** The user may make public links. */
+		links: boolean;
+		/** A link to a folder may let anyone add files (an edit link). */
+		linkUpload: boolean;
 	};
 	/**
 	 * Set when a Nextcloud or ownCloud server could not be asked (unreachable,
@@ -292,12 +301,14 @@ export interface Webdav {
 	 * The `data` of a GET (or `method`) to the OCS `endpoint` (such as
 	 * `apps/files_sharing/api/v1/shares`) on a Nextcloud or ownCloud server,
 	 * with the user's credentials and `OCS-APIRequest: true`, never following
-	 * a redirect. Throws a WebdavError that says what went wrong.
+	 * a redirect. `params` go in the query, or for a POST in a form body, so
+	 * a password in them stays out of the URL. Throws a WebdavError that says
+	 * what went wrong.
 	 */
 	ocs: (
 		endpoint: string,
 		params?: Record<string, string>,
-		method?: "DELETE" | "GET"
+		method?: "DELETE" | "GET" | "POST"
 	) => Promise<unknown>;
 	/**
 	 * The entries at `path`: the item itself with depth 0, the folder and what
@@ -357,6 +368,14 @@ function parseCapabilities(body: unknown): Capabilities {
 	const files = objectAt(all, "files");
 	const sharing = objectAt(all, "files_sharing");
 	const links = objectAt(sharing, "public");
+	const expiry = objectAt(links, "expire_date");
+	const password = objectAt(links, "password");
+	const maxDays = Number(expiry?.days);
+	const linkExpiryEnforced = expiry?.enforced === true;
+	const hasDays =
+		(linkExpiryEnforced || expiry?.enabled === true) &&
+		Number.isInteger(maxDays) &&
+		maxDays > 0;
 	return {
 		undelete: files?.undelete === true,
 		versioning: files?.versioning === true,
@@ -364,8 +383,16 @@ function parseCapabilities(body: unknown): Capabilities {
 		// not share.
 		...(sharing?.api_enabled === true && {
 			sharing: {
-				linkExpiryEnforced: objectAt(links, "expire_date")?.enforced === true,
-				linkPasswordEnforced: objectAt(links, "password")?.enforced === true,
+				...(hasDays && { linkDays: maxDays }),
+				linkExpiryEnforced,
+				// ownCloud enforces it per access in enforced_for.
+				linkPasswordEnforced:
+					password?.enforced === true ||
+					Object.values(objectAt(password, "enforced_for") ?? {}).includes(
+						true
+					),
+				links: links?.enabled === true,
+				linkUpload: links?.upload === true,
 			},
 		}),
 	};
@@ -612,7 +639,8 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 		},
 		async ocs(endpoint, params, method = "GET") {
 			const config = configOrThrow();
-			const url = ocsUrl(config, endpoint, params);
+			const post = method === "POST";
+			const url = ocsUrl(config, endpoint, post ? {} : params);
 			if (!url) {
 				throw new WebdavError(
 					"This WebDAV server is not Nextcloud or ownCloud, so it has no OCS API."
@@ -621,6 +649,7 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 			let response: Response;
 			try {
 				response = await fetchImpl(url, {
+					...(post && { body: new URLSearchParams(params) }),
 					headers: ocsHeaders(config),
 					method,
 					// Never followed: the password goes nowhere else.
