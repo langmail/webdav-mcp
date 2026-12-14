@@ -19,6 +19,7 @@ import { registerRenameFile } from "./tools/rename-file.js";
 import { registerReplaceFile } from "./tools/replace-file.js";
 import { registerSaveFile } from "./tools/save-file.js";
 import { registerSearchFiles } from "./tools/search-files.js";
+import { registerStopSharing } from "./tools/stop-sharing.js";
 import type { Webdav } from "./webdav.js";
 
 // package.json sits one folder above both src/ and dist/, and the release
@@ -75,5 +76,6 @@ export async function createServer(
 	registerDeleteFiles(server, webdav);
 	registerListDeletedFiles(server, webdav);
 	registerListShares(server, webdav);
+	registerStopSharing(server, webdav);
 	return server;
 }

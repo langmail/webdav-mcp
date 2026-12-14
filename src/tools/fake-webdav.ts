@@ -43,10 +43,11 @@ export function fakeWebdav(
 		url?: string;
 		/** WEBDAV_ROOT. */
 		root?: string;
-		/** What OCS GETs answer, by endpoint and parameters. */
+		/** What OCS requests answer, by endpoint, parameters and method. */
 		ocs?: (
 			endpoint: string,
-			params: Partial<Record<string, string>>
+			params: Partial<Record<string, string>>,
+			method: "DELETE" | "GET"
 		) => unknown;
 		/** The server's sharing settings, when it shares. */
 		sharing?: Capabilities["sharing"];
@@ -58,8 +59,12 @@ export function fakeWebdav(
 ) {
 	const all = [entry("/"), ...entries];
 	const listed: string[] = [];
-	/** Each OCS GET. */
-	const ocsCalls: { endpoint: string; params: Record<string, string> }[] = [];
+	/** Each OCS request. */
+	const ocsCalls: {
+		endpoint: string;
+		method: "DELETE" | "GET";
+		params: Record<string, string>;
+	}[] = [];
 	/** Each GET's path and Range header. */
 	const gets: { path: string; range: string | null }[] = [];
 	/** Each PUT, MKCOL, DELETE, MOVE and COPY, with its headers and destination. */
@@ -216,13 +221,13 @@ export function fakeWebdav(
 						}
 					: { status: "no_trash" as const }
 			),
-		ocs(endpoint, params = {}) {
-			ocsCalls.push({ endpoint, params });
+		ocs(endpoint, params = {}, method = "GET") {
+			ocsCalls.push({ endpoint, method, params });
 			if (!options.ocs) {
 				return Promise.reject(new Error(`OCS ${endpoint} not faked`));
 			}
 			try {
-				return Promise.resolve(options.ocs(endpoint, params));
+				return Promise.resolve(options.ocs(endpoint, params, method));
 			} catch (error) {
 				return Promise.reject(error);
 			}

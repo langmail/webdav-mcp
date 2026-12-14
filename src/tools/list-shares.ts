@@ -15,7 +15,8 @@ import {
 	READ_ONLY,
 } from "./result.js";
 
-const SHARES = "apps/files_sharing/api/v1/shares";
+/** The OCS Share API endpoint. */
+export const SHARES = "apps/files_sharing/api/v1/shares";
 
 /** Shown for access through a folder outside this server's folder. */
 export const ABOVE_ROOT = "through a folder above this server's folder";
@@ -46,8 +47,9 @@ const inputSchema = z.object({
 });
 
 /** A share as the OCS Share API returns it (the fields used here). */
-interface OcsShare {
+export interface OcsShare {
 	expiration?: unknown;
+	id?: unknown;
 	label?: unknown;
 	/** ownCloud's name for a link's label. */
 	name?: unknown;
@@ -61,7 +63,7 @@ interface OcsShare {
 }
 
 /** A share as list_shares returns it. */
-interface Share {
+export interface Share {
 	access: "edit" | "upload" | "view";
 	has_password?: boolean;
 	/** The shared item, in a listing without a path. */
@@ -104,7 +106,7 @@ function accessOf(permissions: unknown): Share["access"] {
  * returns a password or its hash, which Nextcloud and ownCloud put in a
  * link's `password` and `share_with`.
  */
-function toShare(raw: OcsShare, aboveRoot: boolean): Share {
+export function toShare(raw: OcsShare, aboveRoot: boolean): Share {
 	const type = Number(raw.share_type);
 	const expiration = str(raw.expiration)?.match(DATE)?.[0];
 	const share: Share = {
@@ -143,13 +145,13 @@ const sharesIn = (data: unknown): OcsShare[] =>
 	Array.isArray(data) ? (data as OcsShare[]) : [];
 
 /** The shares of one account path. */
-const sharesOf = async (webdav: Webdav, accountPath: string) =>
+export const sharesOf = async (webdav: Webdav, accountPath: string) =>
 	sharesIn(await webdav.ocs(SHARES, { path: accountPath, reshares: "true" }));
 
-const UNAVAILABLE =
+export const UNAVAILABLE =
 	"Sharing is not available here: this WebDAV server is not Nextcloud or ownCloud, or its sharing is turned off, so this server cannot tell who the user's files are shared with. Nothing was changed.";
 
-const UNANSWERED =
+export const UNANSWERED =
 	"Could not ask the server whether it shares files: its capabilities did not answer. Nothing was changed. Try again; if it keeps failing, list_folder shows whether the server is reachable and the login works.";
 
 /**
