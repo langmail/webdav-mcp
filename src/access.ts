@@ -7,8 +7,8 @@
 //   no-delete    also saves new files, creates folders, moves, copies and
 //                renames files, and downloads files to this computer, but
 //                never overwrites or deletes anything.
-//   everything   also overwrites and deletes files, and sees who the files
-//                are shared with.
+//   everything   also overwrites and deletes files, sees who the files
+//                are shared with and stops sharing them.
 //
 // A tool outside the level is left out of the tool list. A client may still
 // call it from a list it cached at a higher level; that call gets an in-band
@@ -51,6 +51,7 @@ export const TOOL_ACCESS: Readonly<Record<string, AccessLevel>> = {
 	replace_file: "everything",
 	save_file: "no-delete",
 	search_files: "read-only",
+	stop_sharing: "everything",
 };
 
 const NAMES: Record<AccessLevel, string> = {

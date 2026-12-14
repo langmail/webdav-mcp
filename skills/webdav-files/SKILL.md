@@ -68,3 +68,14 @@ list_shares and name everyone it returns, including access that comes from
 a folder above it (its `via`), and say when a link is public without a
 password. Say too that a file someone else shared with the user can have
 shares by its owner that are not listed.
+
+## Stopping sharing
+
+<!-- tools: list_shares, stop_sharing -->
+
+When the user asks to stop sharing something, call stop_sharing straight
+away with who they named. When someone keeps access through a folder above
+it, stop_sharing changes nothing and names that folder: tell the user, and
+stop the share on that folder only once they agree, since it takes away
+access to everything in it. Tell them that a link turned off is gone for
+good.

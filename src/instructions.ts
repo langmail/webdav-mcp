@@ -48,6 +48,10 @@ const SECTIONS: readonly Section[] = [
 		text: 'For "who can see this?" or "what have I shared?", use list_shares: it names the people, groups, email addresses and links that can open a file or folder, including through a folder above it, on Nextcloud and ownCloud, and says when a server has no sharing.',
 		tools: ["list_shares"],
 	},
+	{
+		text: "To stop sharing a file or folder with someone, or to turn off its link, use stop_sharing with who list_shares names. It stops only the path's own shares; access through a folder above it is stopped on that folder, so ask the user first.",
+		tools: ["stop_sharing"],
+	},
 ];
 
 const SAFETY =

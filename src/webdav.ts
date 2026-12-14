@@ -289,12 +289,16 @@ export interface Webdav {
 	 */
 	listTrash: () => Promise<Trash>;
 	/**
-	 * The `data` of a GET to the OCS `endpoint` (such as
+	 * The `data` of a GET (or `method`) to the OCS `endpoint` (such as
 	 * `apps/files_sharing/api/v1/shares`) on a Nextcloud or ownCloud server,
 	 * with the user's credentials and `OCS-APIRequest: true`, never following
 	 * a redirect. Throws a WebdavError that says what went wrong.
 	 */
-	ocs: (endpoint: string, params?: Record<string, string>) => Promise<unknown>;
+	ocs: (
+		endpoint: string,
+		params?: Record<string, string>,
+		method?: "DELETE" | "GET"
+	) => Promise<unknown>;
 	/**
 	 * The entries at `path`: the item itself with depth 0, the folder and what
 	 * is directly in it with depth 1. Never deeper.
@@ -606,7 +610,7 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 				status: "ok",
 			};
 		},
-		async ocs(endpoint, params) {
+		async ocs(endpoint, params, method = "GET") {
 			const config = configOrThrow();
 			const url = ocsUrl(config, endpoint, params);
 			if (!url) {
@@ -618,6 +622,7 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 			try {
 				response = await fetchImpl(url, {
 					headers: ocsHeaders(config),
+					method,
 					// Never followed: the password goes nowhere else.
 					redirect: "manual",
 				});
