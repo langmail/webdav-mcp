@@ -7,7 +7,12 @@ const textOf = (result: { content: unknown[] }): string =>
 	(result.content[0] as { text: string }).text;
 
 const SHARES = "apps/files_sharing/api/v1/shares";
-const sharing = { linkExpiryEnforced: false, linkPasswordEnforced: false };
+const sharing = {
+	linkExpiryEnforced: false,
+	linkPasswordEnforced: false,
+	linkUpload: true,
+	links: true,
+};
 
 /** A Nextcloud account whose files this server sees from /Work/Docs. */
 const URL_WORK = "https://cloud.example.com/remote.php/dav/files/alex/Work/";
