@@ -1,3 +1,15 @@
+# [1.4.0](https://github.com/langmail/webdav-mcp/compare/v1.3.0...v1.4.0) (2026-12-15)
+
+
+### Bug Fixes
+
+* **deps:** Bump the npm-minor-and-patch group with 6 updates ([#73](https://github.com/langmail/webdav-mcp/issues/73)) ([01d8d19](https://github.com/langmail/webdav-mcp/commit/01d8d190c23f80c3f1d53d7a88b7951f69f154be))
+
+
+### Features
+
+* let the agent make a link to a file or folder, once the user confirms ([#72](https://github.com/langmail/webdav-mcp/issues/72)) ([1be907b](https://github.com/langmail/webdav-mcp/commit/1be907b0f643dbb697829d3f88d5026cccc5c55e)), closes [#61](https://github.com/langmail/webdav-mcp/issues/61)
+
 # [1.3.0](https://github.com/langmail/webdav-mcp/compare/v1.2.0...v1.3.0) (2026-12-14)
 
 
