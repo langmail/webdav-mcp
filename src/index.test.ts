@@ -28,3 +28,20 @@ describe("main", () => {
 		expect(run.stderr).toContain('"admin" is not an access level');
 	});
 });
+
+describe("main --http", () => {
+	it("exits with code 2 off loopback without a token, and says why", () => {
+		const entry = fileURLToPath(new URL("./index.ts", import.meta.url));
+		const run = spawnSync(
+			process.execPath,
+			["--import", "tsx", entry, "--http"],
+			{
+				encoding: "utf8",
+				env: { MCP_HOST: "0.0.0.0", PATH: process.env.PATH ?? "" },
+				input: "",
+			}
+		);
+		expect(run.status).toBe(2);
+		expect(run.stderr).toContain("MCP_AUTH_TOKEN");
+	});
+});

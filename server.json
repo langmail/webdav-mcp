@@ -54,6 +54,37 @@
 					"default": "everything",
 					"choices": ["read-only", "no-delete", "everything"],
 					"isSecret": false
+				},
+				{
+					"name": "MCP_HOST",
+					"description": "Only with --http: the address to listen on; 0.0.0.0 listens on every interface and needs MCP_AUTH_TOKEN",
+					"isRequired": false,
+					"format": "string",
+					"default": "127.0.0.1",
+					"isSecret": false
+				},
+				{
+					"name": "MCP_PORT",
+					"description": "Only with --http: the TCP port to listen on (PORT, else 3000, when unset)",
+					"isRequired": false,
+					"format": "number",
+					"default": "3000",
+					"isSecret": false
+				},
+				{
+					"name": "PORT",
+					"description": "Only with --http: the port when MCP_PORT is unset, as platforms such as Cloud Run set it",
+					"isRequired": false,
+					"format": "number",
+					"default": "3000",
+					"isSecret": false
+				},
+				{
+					"name": "MCP_AUTH_TOKEN",
+					"description": "Only with --http: a secret every request must send as Authorization: Bearer <token>; required when MCP_HOST is not a loopback address",
+					"isRequired": false,
+					"format": "string",
+					"isSecret": true
 				}
 			]
 		}
