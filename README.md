@@ -171,6 +171,48 @@ By default it listens on `127.0.0.1:3000`, which only this computer reaches. Its
 
 Over HTTP the server's computer is not yours, so no tool reaches its files: `download_file` is left out, and `save_file` and `replace_file` take only text. `--access` and `MCP_ACCESS` work as over stdio.
 
+### With Docker
+
+Each release publishes an image for `linux/amd64` and `linux/arm64` to `ghcr.io/langmail/webdav-mcp`, tagged with its version and `latest`. It runs the server [over HTTP](#over-http) as a non-root user, listening on every interface, so it does not start without `MCP_AUTH_TOKEN`:
+
+```bash
+docker run -d --name webdav-mcp -p 3000:3000 \
+  -e WEBDAV_URL=https://cloud.example.com/remote.php/dav/files/alex/ \
+  -e WEBDAV_USERNAME=alex -e 'WEBDAV_PASSWORD=<app password>' \
+  -e MCP_AUTH_TOKEN=a-long-random-secret \
+  ghcr.io/langmail/webdav-mcp
+```
+
+Clients connect to `http://<host>:3000/mcp` with the token, and the image's health check asks `GET /health`. The rest of [Configuration](#configuration) goes in as `-e` settings too, such as `MCP_ACCESS=read-only`.
+
+Next to a Nextcloud in Docker Compose, the server reaches Nextcloud by its service name inside the Compose network. That traffic is plain `http://` to another container, so it needs `WEBDAV_ALLOW_HTTP=true` ([Requirements](#requirements)), and Nextcloud has to trust that name as a domain:
+
+```yaml
+services:
+  nextcloud:
+    image: nextcloud
+    environment:
+      # Read on first install; on an existing one, add `nextcloud` to
+      # trusted_domains with `occ config:system:set trusted_domains 9 --value=nextcloud`.
+      NEXTCLOUD_TRUSTED_DOMAINS: "cloud.example.com nextcloud"
+    # … your volumes, database and ports
+  webdav-mcp:
+    image: ghcr.io/langmail/webdav-mcp
+    restart: unless-stopped
+    environment:
+      WEBDAV_URL: http://nextcloud/remote.php/dav/files/alex/
+      WEBDAV_ALLOW_HTTP: "true"
+      WEBDAV_USERNAME: alex
+      WEBDAV_PASSWORD: ${WEBDAV_PASSWORD}
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN}
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - nextcloud
+```
+
+Compose reads `WEBDAV_PASSWORD` and `MCP_AUTH_TOKEN` from a `.env` file next to `compose.yaml`. The port is published on `127.0.0.1` only, for a reverse proxy on the same host that terminates TLS ([Exposed over HTTP](#exposed-over-http)).
+
 ## Configuration
 
 webdav-mcp reads its settings from its environment, which your MCP client sets from the `env` block of its configuration, and its transport from the `--http` argument ([Over HTTP](#over-http)).
