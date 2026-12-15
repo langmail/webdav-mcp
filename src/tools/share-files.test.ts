@@ -54,6 +54,22 @@ const SEARCH: Record<string, object> = {
 			groups: [{ label: "Family", value: { shareType: 1, shareWith: "fam" } }],
 		},
 	},
+	Alexa: {
+		exact: { users: [] },
+		users: [user("alexander", "Alexander Example")],
+	},
+	"boss@example.com": {
+		exact: {
+			emails: [
+				{
+					label: "boss@example.com",
+					value: { shareType: 4, shareWith: "boss@example.com" },
+				},
+			],
+			// Another user whose display name is the address.
+			users: [user("mallory", "boss@example.com")],
+		},
+	},
 	nobody: { exact: { users: [] }, users: [] },
 	Sam: {
 		exact: { users: [user("sam", "Sam", "sam@example.org")] },
@@ -245,7 +261,7 @@ describe("share_files", () => {
 			).text
 		);
 		expect(questions).toEqual([
-			"Family (group fam) can view and change /Budget.ods (file) with no end date.\nalex@example.com (email) can view and change /Budget.ods (file) with no end date.\nThe server emails alex@example.com a link to it.\nThe server may email Family about it.\nAllow?",
+			"Family (group fam) can view and change /Budget.ods (file) with no end date unless the server sets one.\nalex@example.com (email) can view and change /Budget.ods (file) with no end date unless the server sets one.\nThe server emails alex@example.com a link to it.\nThe server may email Family about it.\nAllow?",
 		]);
 		expect(
 			fake.sent.map((s) => [s.params.shareType, s.params.permissions])
@@ -256,14 +272,43 @@ describe("share_files", () => {
 		expect(body.counts).toEqual({ shared: 2 });
 	});
 
-	it("takes a user's email address as that user", async () => {
+	it("takes an address that is also a user's email as two matches", async () => {
+		const fake = server();
+		const { call, questions } = await connect(fake.webdav, "accept");
+		const body = JSON.parse(
+			(await call({ paths: ["/Budget.ods"], with: ["SAM@example.org"] })).text
+		);
+		expect(questions).toEqual([]);
+		expect(body.results[0]).toMatchObject({ status: "ambiguous" });
+		expect(
+			body.results[0].candidates.map((c: { type: string }) => c.type)
+		).toEqual(["user", "email"]);
+	});
+
+	it("never matches an address against a display name", async () => {
 		const fake = server();
 		const { call } = await connect(fake.webdav, "accept");
-		await call({ paths: ["/Budget.ods"], with: ["SAM@example.org"] });
+		const body = JSON.parse(
+			(await call({ paths: ["/Budget.ods"], with: ["boss@example.com"] })).text
+		);
 		expect(fake.sent[0]?.params).toMatchObject({
-			shareType: "0",
-			shareWith: "sam",
+			shareType: "4",
+			shareWith: "boss@example.com",
 		});
+		expect(body.results[0]).toMatchObject({ status: "shared" });
+	});
+
+	it("matches names exactly, offering the closest candidates on a miss", async () => {
+		const fake = server();
+		const { call, questions } = await connect(fake.webdav, "accept");
+		const body = JSON.parse(
+			(await call({ paths: ["/Budget.ods"], with: ["Alexa"] })).text
+		);
+		expect(questions).toEqual([]);
+		expect(body.results[0]).toMatchObject({ status: "failed", with: "Alexa" });
+		expect(body.results[0].candidates).toEqual([
+			{ id: "alexander", name: "Alexander Example", type: "user" },
+		]);
 	});
 
 	it("returns names that match none or several with the candidates, asking nothing for them", async () => {
@@ -284,13 +329,6 @@ describe("share_files", () => {
 		);
 		expect(body.results[1]).toMatchObject({ status: "failed", with: "nobody" });
 		expect(body.results[1].path).toBeUndefined();
-	});
-
-	it("matches names exactly: a first name is not a longer name", async () => {
-		const fake = server();
-		const { call } = await connect(fake.webdav, "accept");
-		await call({ paths: ["/Budget.ods"], with: ["Sam"] });
-		expect(fake.sent[0]?.params.shareWith).toBe("sam");
 	});
 
 	it("asks nothing for a share that already gives that, and asks again to change one", async () => {

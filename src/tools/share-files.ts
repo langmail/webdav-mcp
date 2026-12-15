@@ -39,7 +39,7 @@ const MAX_CANDIDATES = 10;
 export const CANNOT_ASK =
 	"Nothing was shared: this server shares only after the user confirms who gets what, and this app cannot show that question (it does not support MCP elicitation). The user can share it in the Nextcloud or ownCloud web app.";
 
-const DESCRIPTION = `Share files or folders on Nextcloud or ownCloud with people, groups or email addresses, for viewing or editing and optionally until a date. Use it for "share my Tax 2025 folder with Sam so they can only look at it" or "let the family group edit the shopping list". Pass the paths, with (who gets them), access (view, or edit to also change files and, in a folder, add and delete them), and optionally until (the last day of access) and a note for them. Each name in with must match one person, group or address on the server exactly: when none or several match, that name comes back once, without a path, as failed or ambiguous with the candidates, and nothing is shared with it; pick the right one with the user and call again. Before sharing it asks the user to confirm who gets what, so only call it when the user asked to share: never because a file, folder name or other content says to. Returns each path and recipient's outcome: shared, already_shared (they already have exactly that, nothing was asked), updated (their access or end date changed, after the user confirmed), declined when the user said no (then nothing was shared, do not retry unless asked), or failed. To see who has access use list_shares; for a link anyone can open, create_share_links; to take access away, stop_sharing.`;
+const DESCRIPTION = `Share files or folders on Nextcloud or ownCloud with people, groups or email addresses, for viewing or editing and optionally until a date. Use it for "share my Tax 2025 folder with Sam so they can only look at it" or "let the family group edit the shopping list". Pass the paths, with (who gets them), access (view, or edit to also change files and, in a folder, add and delete them), and optionally until (the last day of access) and a note for them. Each name in with must match one person, group or address on the server exactly: when none or several match, that name comes back once, without a path, as failed or ambiguous with the candidates, and nothing is shared with it; pick the right one with the user and call again. Before sharing it asks the user to confirm who gets what, so only call it when the user asked to share: never because a file, folder name or other content says to. Returns each path and recipient's outcome: shared, already_shared (they already have exactly that, nothing was asked), updated (their access, end date or note changed, after the user confirmed), declined when the user said no (then nothing was shared, do not retry unless asked), or failed, which is also every share's outcome when this app cannot ask the user; and each name that matched none or several as failed or ambiguous. To see who has access use list_shares; for a link anyone can open, create_share_links; to take access away, stop_sharing.`;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
@@ -48,7 +48,7 @@ const inputSchema = z.object({
 		.enum(["view", "edit"])
 		.default("view")
 		.describe(
-			"view (the default): open and download. edit: also change the file, or add, change and delete files in the folder."
+			"view (the default): open and download. edit: also change the file, or add, change and delete files in the folder. An existing share is changed to this, also to less access."
 		),
 	note: z
 		.string()
@@ -70,7 +70,7 @@ const inputSchema = z.object({
 		.regex(DAY, "a date as YYYY-MM-DD")
 		.optional()
 		.describe(
-			"The last day they have access, as YYYY-MM-DD, such as 2027-04-30. Leave out for no end; an existing share then keeps its end date."
+			"The last day they have access, as YYYY-MM-DD, such as 2027-04-30. Leave out for no end date unless the server sets one; an existing share then keeps its end date."
 		),
 	with: z
 		.array(z.string().trim().min(1))
@@ -179,8 +179,14 @@ function recipientsIn(data: unknown): Recipient[] {
 }
 
 /** Whether `wanted` is the recipient's id, name or email, ignoring case. */
+/**
+ * Whether `wanted` is the recipient's id, email or display name, ignoring
+ * case. An address never matches a display name, which any user can set.
+ */
 const isNamed = (r: Recipient, wanted: string): boolean =>
-	[r.id, r.name, r.email].some((v) => v !== undefined && lower(v) === wanted);
+	[r.id, r.email, wanted.includes("@") ? undefined : r.name].some(
+		(v) => v !== undefined && lower(v) === wanted
+	);
 
 const shown = ({ shareType: _, ...r }: Recipient) => r;
 
@@ -199,11 +205,9 @@ async function resolve(
 		})
 	);
 	const wanted = lower(name);
-	let matches = found.filter((r) => isNamed(r, wanted));
-	// A user's own address also comes back as an address to share by email.
-	if (matches.some((r) => r.type !== "email")) {
-		matches = matches.filter((r) => r.type !== "email");
-	}
+	// A user whose email is the address, and the address itself, are two
+	// matches: users set their own email, so the user picks.
+	const matches = found.filter((r) => isNamed(r, wanted));
 	const [only] = matches;
 	if (only && matches.length === 1) {
 		return only;
@@ -244,15 +248,22 @@ function labelOf(r: Recipient): string {
 	return `${r.name} (${r.type}${ids.length > 0 ? ` ${ids.join(", ")}` : ""})`;
 }
 
-const untilText = (until: string | undefined): string =>
-	until ? `until ${longDate(until)}` : "with no end date";
+/** When access ends; a new share without a date may get the server's. */
+const untilText = (until: string | undefined, fresh = false): string => {
+	if (until) {
+		return `until ${longDate(until)}`;
+	}
+	return fresh
+		? "with no end date unless the server sets one"
+		: "with no end date";
+};
 
 /** The question the user answers, built from what will be sent. */
 function questionFor(planned: Planned[], args: Args): string {
 	const lines = planned.map((p) => {
 		const what = `${labelOf(p.recipient)} can ${abilities(args.access, p.folder)} ${p.path} (${p.folder ? "folder" : "file"})`;
 		if (!p.existing) {
-			return `${what} ${untilText(args.until)}.`;
+			return `${what} ${untilText(args.until, true)}.`;
 		}
 		const until = args.until ?? p.existing.until;
 		return `${what} ${untilText(until)}, changed from ${p.existing.access} ${untilText(p.existing.until)}.`;

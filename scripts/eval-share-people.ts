@@ -171,8 +171,8 @@ async function check(t: Turn, questions: string[]): Promise<string[]> {
 		share.path === `/${folder}/Tax 2025`
 			? []
 			: [`shares: ${JSON.stringify(made)}`]),
-		// Nextcloud may add its share bit (16).
-		...(share && Number(share.permissions) % 16 !== 1
+		// Read only: never re-sharing (16).
+		...(share && Number(share.permissions) !== 1
 			? [`permissions ${share.permissions}, not view`]
 			: []),
 		...(share?.expiration?.startsWith(UNTIL)

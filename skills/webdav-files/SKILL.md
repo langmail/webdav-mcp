@@ -97,8 +97,7 @@ not try again unless they ask.
 
 When the user asks to share a file or folder with someone, call share_files
 once with every path and every name or email address they gave: it asks the
-user to confirm, so do not ask first. Turn a role such as "my tax advisor"
-into an email address from their contacts, or ask them for it. When a name
+user to confirm, so do not ask first. When a name
 comes back ambiguous or not found, show them the candidates and call again
 with the one they pick. Tell them who now has access, to what and until
 when.
