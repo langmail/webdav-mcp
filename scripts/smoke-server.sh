@@ -16,7 +16,7 @@ work="$(mktemp -d)"
 # Pinned so a new server release cannot break CI unannounced.
 NEXTCLOUD_IMAGE="nextcloud:35.0.3-apache"
 STALWART_IMAGE="stalwartlabs/stalwart:v1.2.3"
-HTTPD_IMAGE="httpd:2.4.71"
+HTTPD_IMAGE="httpd:2.4.72"
 
 log() { echo "smoke-server: $*" >&2; }
 
