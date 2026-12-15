@@ -64,12 +64,22 @@ const NAMES: Record<AccessLevel, string> = {
 	"read-only": "Read only",
 };
 
+/** What each level allows, said to the agent when it calls a tool outside it. */
 const ALLOWS: Record<AccessLevel, string> = {
 	everything: "",
 	"no-delete":
 		", which lets it read files, save new ones, create folders, move, copy or rename files and download files to this computer, but not overwrite or delete anything",
 	"read-only":
 		", which lets it read files but not change anything on the WebDAV server or write anything to this computer",
+};
+
+/** ALLOWS over HTTP, where the server's computer is not the user's. */
+const ALLOWS_OVER_HTTP: Record<AccessLevel, string> = {
+	...ALLOWS,
+	"no-delete":
+		", which lets it read files, save new ones, create folders and move, copy or rename files, but not overwrite or delete anything",
+	"read-only":
+		", which lets it read files but not change anything on the WebDAV server",
 };
 
 const isAccessLevel = (raw: string): raw is AccessLevel =>
@@ -122,9 +132,10 @@ export const allows = (
 const refusalText = (
 	tool: string,
 	level: AccessLevel,
-	required: AccessLevel
+	required: AccessLevel,
+	localFiles: boolean
 ): string =>
-	`${tool} is not available: the user started this server with ${NAMES[level]} access${ALLOWS[level]}. Nothing was changed. The user can make it available by restarting the server with --access ${required} (or MCP_ACCESS=${required}).`;
+	`${tool} is not available: the user started this server with ${NAMES[level]} access${(localFiles ? ALLOWS : ALLOWS_OVER_HTTP)[level]}. Nothing was changed. The user can make it available by restarting the server with --access ${required} (or MCP_ACCESS=${required}).`;
 
 type OpaqueRegisterTool = (
 	name: string,
@@ -136,12 +147,14 @@ type OpaqueRequestHandler = (request: unknown, ctx: unknown) => unknown;
 
 /**
  * Offers only the tools `level` allows. Call right after constructing the
- * server, before any tool is registered.
+ * server, before any tool is registered. Without `localFiles` (over HTTP)
+ * the refusal says nothing of this computer's files.
  */
 export function restrictToAccess(
 	server: McpServer,
 	level: AccessLevel,
-	toolAccess: Readonly<Record<string, AccessLevel>> = TOOL_ACCESS
+	toolAccess: Readonly<Record<string, AccessLevel>> = TOOL_ACCESS,
+	localFiles = true
 ): void {
 	// Each excluded tool, with the level that offers it.
 	const excluded = new Map<string, AccessLevel>();
@@ -191,7 +204,7 @@ export function restrictToAccess(
 				const result: CallToolResult = {
 					content: [
 						{
-							text: refusalText(name as string, level, required),
+							text: refusalText(name as string, level, required, localFiles),
 							type: "text",
 						},
 					],

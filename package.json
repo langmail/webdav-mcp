@@ -68,6 +68,7 @@
 		"watch": "tsc --watch"
 	},
 	"dependencies": {
+		"@modelcontextprotocol/node": "2.1.2",
 		"@modelcontextprotocol/server": "2.5.0",
 		"fast-xml-parser": "5.12.1",
 		"fflate": "0.8.4",
