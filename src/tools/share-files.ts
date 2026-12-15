@@ -178,7 +178,6 @@ function recipientsIn(data: unknown): Recipient[] {
 	return [...found.values()];
 }
 
-/** Whether `wanted` is the recipient's id, name or email, ignoring case. */
 /**
  * Whether `wanted` is the recipient's id, email or display name, ignoring
  * case. An address never matches a display name, which any user can set.
