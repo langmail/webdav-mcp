@@ -1,3 +1,10 @@
+# [1.7.0](https://github.com/langmail/webdav-mcp/compare/v1.6.0...v1.7.0) (2026-12-15)
+
+
+### Features
+
+* run webdav-mcp from a multi-arch Docker image ([#82](https://github.com/langmail/webdav-mcp/issues/82)) ([7b23b90](https://github.com/langmail/webdav-mcp/commit/7b23b90a83ce985795491ff2876220da36861e68)), closes [#50](https://github.com/langmail/webdav-mcp/issues/50)
+
 # [1.6.0](https://github.com/langmail/webdav-mcp/compare/v1.5.0...v1.6.0) (2026-12-15)
 
 
