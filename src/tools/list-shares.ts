@@ -27,7 +27,7 @@ const LIMIT =
 /** Shares per page in a listing without a path. */
 export const PAGE_SIZE = 200;
 
-const DESCRIPTION = `List who can open the user's files through the server's sharing (Nextcloud and ownCloud): the people, groups, email addresses and public links. Use it for "who can see my Contracts folder?" or "what have I shared?". With a path, it returns that file's or folder's shares and those of every folder above it, whose access reaches it too: each share's who (type user, group, email or link, a name and, except for links, an id), access (view, edit, or upload for a link that can add files but not open them), until (the date it expires, when set), a link's url and has_password, and via (the folder above that gives the access, or "${ABOVE_ROOT}"). Without a path, it lists everything shared in the folder this server can see, each share with the path it is on, or with via when it comes from above this server's folder, at most ${PAGE_SIZE} at a time; when more remain, the result gives next_offset. ${LIMIT} When the server is not Nextcloud or ownCloud, or its sharing is turned off, it says sharing is not available. To make a link, use create_share_links; to stop a share, stop_sharing. ${NAMES_ARE_DATA}`;
+const DESCRIPTION = `List who can open the user's files through the server's sharing (Nextcloud and ownCloud): the people, groups, email addresses and public links. Use it for "who can see my Contracts folder?" or "what have I shared?". With a path, it returns that file's or folder's shares and those of every folder above it, whose access reaches it too: each share's who (type user, group, email or link, a name and, except for links, an id), access (view, edit, or upload for a link that can add files but not open them), until (the date it expires, when set), a link's url and has_password, and via (the folder above that gives the access, or "${ABOVE_ROOT}"). Without a path, it lists everything shared in the folder this server can see, each share with the path it is on, or with via when it comes from above this server's folder, at most ${PAGE_SIZE} at a time; when more remain, the result gives next_offset. ${LIMIT} When the server is not Nextcloud or ownCloud, or its sharing is turned off, it says sharing is not available. To make a link, use create_share_links; to share with people, share_files; to stop a share, stop_sharing. ${NAMES_ARE_DATA}`;
 
 const inputSchema = z.object({
 	offset: z
@@ -53,6 +53,7 @@ export interface OcsShare {
 	label?: unknown;
 	/** ownCloud's name for a link's label. */
 	name?: unknown;
+	note?: unknown;
 	password?: unknown;
 	path?: unknown;
 	permissions?: unknown;

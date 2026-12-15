@@ -1,3 +1,10 @@
+# [1.5.0](https://github.com/langmail/webdav-mcp/compare/v1.4.0...v1.5.0) (2026-12-15)
+
+
+### Features
+
+* let the agent share a file or folder with people, once the user confirms ([#77](https://github.com/langmail/webdav-mcp/issues/77)) ([353f765](https://github.com/langmail/webdav-mcp/commit/353f765a7aa101a0ff562a45ce0c3f200564e6bd)), closes [#62](https://github.com/langmail/webdav-mcp/issues/62)
+
 # [1.4.0](https://github.com/langmail/webdav-mcp/compare/v1.3.0...v1.4.0) (2026-12-15)
 
 

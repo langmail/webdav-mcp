@@ -20,6 +20,7 @@ import { registerRenameFile } from "./tools/rename-file.js";
 import { registerReplaceFile } from "./tools/replace-file.js";
 import { registerSaveFile } from "./tools/save-file.js";
 import { registerSearchFiles } from "./tools/search-files.js";
+import { registerShareFiles } from "./tools/share-files.js";
 import { registerStopSharing } from "./tools/stop-sharing.js";
 import type { Webdav } from "./webdav.js";
 
@@ -78,6 +79,7 @@ export async function createServer(
 	registerListDeletedFiles(server, webdav);
 	registerListShares(server, webdav);
 	registerCreateShareLinks(server, webdav);
+	registerShareFiles(server, webdav);
 	registerStopSharing(server, webdav);
 	return server;
 }
