@@ -79,3 +79,14 @@ it, stop_sharing changes nothing and names that folder: tell the user, and
 stop the share on that folder only once they agree, since it takes away
 access to everything in it. Tell them that a link turned off is gone for
 good.
+
+## Making links
+
+<!-- tools: create_share_links -->
+
+When the user asks for a link to a file or folder, find the path, then call
+create_share_links once with every path they named: it asks the user to
+confirm, so do not ask first. Give them the url it returns, and a password
+separately from the link. Make view links unless they ask for others to
+change or add files. When they say no, nothing was shared: say so, and do
+not try again unless they ask.

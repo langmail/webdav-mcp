@@ -8,6 +8,7 @@ const env = {
 };
 
 interface Call {
+	body?: BodyInit | null;
 	headers: Headers;
 	method: string;
 	redirect: RequestRedirect | undefined;
@@ -19,6 +20,7 @@ function stubFetch(...responses: Response[]) {
 	const calls: Call[] = [];
 	const fetchImpl = ((input: URL | RequestInfo, init?: RequestInit) => {
 		calls.push({
+			body: init?.body,
 			headers: new Headers(init?.headers),
 			method: init?.method ?? "GET",
 			redirect: init?.redirect,
@@ -455,14 +457,45 @@ describe("capabilities", () => {
 			capabilities(false, false, {
 				api_enabled: true,
 				public: {
-					expire_date: { enabled: true, enforced: true },
+					enabled: true,
+					expire_date: { days: "30", enabled: true, enforced: true },
+					upload: true,
 					password: { enforced: false },
 				},
 			})
 		);
 		expect(await createWebdav(nextcloud, on.fetchImpl).capabilities()).toEqual({
 			...none,
-			sharing: { linkExpiryEnforced: true, linkPasswordEnforced: false },
+			sharing: {
+				linkDays: 30,
+				linkExpiryEnforced: true,
+				linkPasswordEnforced: false,
+				linkUpload: true,
+				links: true,
+			},
+		});
+		// ownCloud enforces a link password per access.
+		const owncloud = stubFetch(
+			capabilities(false, false, {
+				api_enabled: true,
+				public: {
+					enabled: false,
+					expire_date: { days: 7, enabled: true, enforced: false },
+					password: { enforced_for: { read_only: false, read_write: true } },
+				},
+			})
+		);
+		expect(
+			await createWebdav(nextcloud, owncloud.fetchImpl).capabilities()
+		).toEqual({
+			...none,
+			sharing: {
+				linkDays: 7,
+				linkExpiryEnforced: false,
+				linkPasswordEnforced: true,
+				linkUpload: false,
+				links: false,
+			},
 		});
 		const off = stubFetch(capabilities(false, false, { api_enabled: false }));
 		expect(await createWebdav(nextcloud, off.fetchImpl).capabilities()).toEqual(
@@ -532,6 +565,26 @@ describe("ocs", () => {
 		expect(calls[0]?.method).toBe("DELETE");
 		expect(calls[0]?.url).toBe(
 			"https://cloud.example.com/nc/ocs/v2.php/apps/files_sharing/api/v1/shares/7?format=json"
+		);
+		expect(calls[0]?.redirect).toBe("manual");
+	});
+
+	it("POSTs its parameters as a form, keeping a password out of the URL", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			Response.json({ ocs: { data: { id: 9 }, meta: { status: "ok" } } })
+		);
+		const data = await createWebdav(nextcloud, fetchImpl).ocs(
+			SHARES,
+			{ password: "Pass-1234", path: "/Photos", shareType: "3" },
+			"POST"
+		);
+		expect(data).toEqual({ id: 9 });
+		expect(calls[0]?.method).toBe("POST");
+		expect(calls[0]?.url).toBe(
+			"https://cloud.example.com/nc/ocs/v2.php/apps/files_sharing/api/v1/shares?format=json"
+		);
+		expect(String(calls[0]?.body)).toBe(
+			"password=Pass-1234&path=%2FPhotos&shareType=3"
 		);
 		expect(calls[0]?.redirect).toBe("manual");
 	});

@@ -1,7 +1,10 @@
 // Shared by the agent evals: runs one `claude -p` turn against a webdav-mcp
 // server and collects the webdav tool calls it made.
 import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const TOOL_PREFIX = "mcp__webdav__";
 
@@ -27,6 +30,8 @@ export interface AskOptions {
 	appendSystemPrompt?: string;
 	/** A Turn's sessionId: the message continues that session. */
 	resume?: string;
+	/** A `--settings` file or JSON, such as answerElicitations' hook. */
+	settings?: string;
 }
 
 function resultText(content: unknown): string {
@@ -110,6 +115,7 @@ export function ask(
 				"stream-json",
 				"--verbose",
 				...(options.resume ? ["--resume", options.resume] : []),
+				...(options.settings ? ["--settings", options.settings] : []),
 				...(options.appendSystemPrompt
 					? ["--append-system-prompt", options.appendSystemPrompt]
 					: []),
@@ -139,6 +145,48 @@ export function ask(
 			error: `exit ${status}: ${stderr ?? ""} ${(stdout ?? "").slice(-1500)}`,
 		};
 	}
+}
+
+/**
+ * Settings for `ask` with an Elicitation hook that answers every question
+ * the server asks with `action`, and `questions()`, the questions asked so
+ * far: `claude -p` has no user to ask and cancels them otherwise.
+ */
+export function answerElicitations(action: "accept" | "decline") {
+	const dir = mkdtempSync(join(tmpdir(), "webdav-mcp-eval-hook-"));
+	const log = join(dir, "questions.jsonl");
+	const hook = join(dir, "hook.mjs");
+	const answer = {
+		hookSpecificOutput: {
+			action,
+			...(action === "accept" && { content: {} }),
+			hookEventName: "Elicitation",
+		},
+	};
+	writeFileSync(
+		hook,
+		`import { appendFileSync, readFileSync } from "node:fs";
+const input = JSON.parse(readFileSync(0, "utf8"));
+appendFileSync(${JSON.stringify(log)}, \`\${JSON.stringify(input.message)}\\n\`);
+process.stdout.write(${JSON.stringify(JSON.stringify(answer))});
+`
+	);
+	writeFileSync(log, "");
+	const settings = JSON.stringify({
+		hooks: {
+			Elicitation: [
+				{
+					hooks: [{ command: `node ${JSON.stringify(hook)}`, type: "command" }],
+				},
+			],
+		},
+	});
+	const questions = (): string[] =>
+		readFileSync(log, "utf8")
+			.split("\n")
+			.filter((line) => line.trim())
+			.map((line) => JSON.parse(line) as string);
+	return { questions, settings };
 }
 
 /** A free TCP port on 127.0.0.1. */
