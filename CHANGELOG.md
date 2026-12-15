@@ -1,3 +1,10 @@
+# [1.6.0](https://github.com/langmail/webdav-mcp/compare/v1.5.0...v1.6.0) (2026-12-15)
+
+
+### Features
+
+* serve agents over the network with --http ([#63](https://github.com/langmail/webdav-mcp/issues/63)) ([3c23094](https://github.com/langmail/webdav-mcp/commit/3c23094ee90eee19fccb53880f00857d6a4f7e12)), closes [#49](https://github.com/langmail/webdav-mcp/issues/49)
+
 # [1.5.0](https://github.com/langmail/webdav-mcp/compare/v1.4.0...v1.5.0) (2026-12-15)
 
 
