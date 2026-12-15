@@ -98,8 +98,23 @@ jobs:
         if: failure() && matrix.server != 'rclone'
         run: docker logs "webdav-smoke-${{ matrix.server }}" || true
 
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      # Builds both platforms the release pushes, without pushing, so a broken
+      # Dockerfile fails before merge rather than after npm has published.
+      - name: Build the container image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+
   release:
-    needs: [lint-and-format, knip, build, test, smoke]
+    needs: [lint-and-format, knip, build, test, smoke, docker]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # Job-level permissions replace the workflow's read-only ones.
@@ -108,6 +123,7 @@ jobs:
       issues: write # Comment on resolved issues
       pull-requests: write # Comment on merged PRs
       id-token: write # npm trusted publishing and the MCP Registry login
+      packages: write # Push the container image to ghcr.io
     steps:
       - uses: actions/checkout@v7
         with:
@@ -165,3 +181,36 @@ jobs:
           curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
           ./mcp-publisher login github-oidc
           ./mcp-publisher publish
+      # The image steps run here too, and only when semantic-release published
+      # a version, so a run that releases nothing pushes nothing.
+      - name: Set up QEMU
+        if: steps.release.outputs.version != ''
+        uses: docker/setup-qemu-action@v4
+      - name: Set up Docker Buildx
+        if: steps.release.outputs.version != ''
+        uses: docker/setup-buildx-action@v4
+      - name: Log in to ghcr.io
+        if: steps.release.outputs.version != ''
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Container image metadata
+        if: steps.release.outputs.version != ''
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/langmail/webdav-mcp
+          tags: |
+            type=raw,value=${{ steps.release.outputs.version }}
+            type=raw,value=latest
+      - name: Build and push the container image
+        if: steps.release.outputs.version != ''
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
