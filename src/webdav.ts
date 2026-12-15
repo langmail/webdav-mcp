@@ -311,14 +311,14 @@ export interface Webdav {
 	 * The `data` of a GET (or `method`) to the OCS `endpoint` (such as
 	 * `apps/files_sharing/api/v1/shares`) on a Nextcloud or ownCloud server,
 	 * with the user's credentials and `OCS-APIRequest: true`, never following
-	 * a redirect. `params` go in the query, or for a POST in a form body, so
-	 * a password in them stays out of the URL. Throws a WebdavError that says
+	 * a redirect. `params` go in the query, or for a POST or PUT in a form
+	 * body, so a password in them stays out of the URL. Throws a WebdavError that says
 	 * what went wrong.
 	 */
 	ocs: (
 		endpoint: string,
 		params?: Record<string, string>,
-		method?: "DELETE" | "GET" | "POST"
+		method?: "DELETE" | "GET" | "POST" | "PUT"
 	) => Promise<unknown>;
 	/**
 	 * The entries at `path`: the item itself with depth 0, the folder and what
@@ -688,8 +688,8 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 		},
 		async ocs(endpoint, params, method = "GET") {
 			const config = configOrThrow();
-			const post = method === "POST";
-			const url = ocsUrl(config, endpoint, post ? {} : params);
+			const form = method === "POST" || method === "PUT";
+			const url = ocsUrl(config, endpoint, form ? {} : params);
 			if (!url) {
 				throw new WebdavError(
 					"This WebDAV server is not Nextcloud or ownCloud, so it has no OCS API."
@@ -698,7 +698,7 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 			let response: Response;
 			try {
 				response = await fetchImpl(url, {
-					...(post && { body: new URLSearchParams(params) }),
+					...(form && { body: new URLSearchParams(params) }),
 					headers: ocsHeaders(config),
 					method,
 					// Never followed: the password goes nowhere else.

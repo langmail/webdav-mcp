@@ -1,6 +1,6 @@
 ---
 name: webdav-files
-description: "Use when working with the user's files on their WebDAV server (Nextcloud, a NAS) through the webdav tools: finding the file they mean and, where their access level allows, saving, changing or deleting files the way they would themselves, and seeing who they are shared with."
+description: "Use when working with the user's files on their WebDAV server (Nextcloud, a NAS) through the webdav tools: finding the file they mean and, where their access level allows, saving, changing or deleting files the way they would themselves, and seeing who they are shared with or sharing them."
 ---
 # Working with the user's files
 
@@ -99,3 +99,14 @@ confirm, so do not ask first. Give them the url it returns, and a password
 separately from the link. Make view links unless they ask for others to
 change or add files. When they say no, nothing was shared: say so, and do
 not try again unless they ask.
+
+## Sharing with people
+
+<!-- tools: share_files -->
+
+When the user asks to share a file or folder with someone, call share_files
+once with every path and every name or email address they gave: it asks the
+user to confirm, so do not ask first. When a name
+comes back ambiguous or not found, show them the candidates and call again
+with the one they pick. Tell them who now has access, to what and until
+when.

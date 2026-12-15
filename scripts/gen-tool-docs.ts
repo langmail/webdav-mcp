@@ -30,6 +30,8 @@ const LEVEL_TEXT: Record<string, string> = {
 const TOOL_TEXT: Record<string, string> = {
 	create_share_links:
 		"Lets anyone with the link open a file or folder, once the user confirms; changes no file.",
+	share_files:
+		"Lets the people, groups or email addresses named open or change a file or folder, once the user confirms; changes no file.",
 	stop_sharing: "Takes away access others have; changes no file.",
 };
 

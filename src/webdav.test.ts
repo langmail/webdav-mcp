@@ -589,6 +589,22 @@ describe("ocs", () => {
 		expect(calls[0]?.redirect).toBe("manual");
 	});
 
+	it("PUTs its parameters as a form too", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			Response.json({ ocs: { data: { id: 7 }, meta: { status: "ok" } } })
+		);
+		await createWebdav(nextcloud, fetchImpl).ocs(
+			`${SHARES}/7`,
+			{ expireDate: "2027-04-30", permissions: "1" },
+			"PUT"
+		);
+		expect(calls[0]?.method).toBe("PUT");
+		expect(calls[0]?.url).toBe(
+			"https://cloud.example.com/nc/ocs/v2.php/apps/files_sharing/api/v1/shares/7?format=json"
+		);
+		expect(String(calls[0]?.body)).toBe("expireDate=2027-04-30&permissions=1");
+	});
+
 	it("turns an OCS error into a message", async () => {
 		const { fetchImpl } = stubFetch(
 			Response.json(

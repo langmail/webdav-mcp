@@ -48,7 +48,7 @@ export function fakeWebdav(
 		ocs?: (
 			endpoint: string,
 			params: Partial<Record<string, string>>,
-			method: "DELETE" | "GET" | "POST"
+			method: "DELETE" | "GET" | "POST" | "PUT"
 		) => unknown;
 		/** The server's sharing settings, when it shares. */
 		sharing?: Capabilities["sharing"];
@@ -64,7 +64,7 @@ export function fakeWebdav(
 	/** Each OCS request. */
 	const ocsCalls: {
 		endpoint: string;
-		method: "DELETE" | "GET" | "POST";
+		method: "DELETE" | "GET" | "POST" | "PUT";
 		params: Record<string, string>;
 	}[] = [];
 	/** Each GET's path and Range header. */

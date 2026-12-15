@@ -9,8 +9,9 @@
 // only the version it was given, delete_files deletes, list_deleted_files
 // finds a deleted file in the trash and restore_deleted_files puts it back,
 // or both say the server keeps none, and create_share_links makes a link the
-// client confirms, list_shares lists it and stop_sharing turns it off, or on
-// other servers they say that sharing is not available. Everything it
+// client confirms, list_shares lists it and stop_sharing turns it off,
+// share_files shares with a group the client confirms and stop_sharing stops
+// it, or on other servers they say that sharing is not available. Everything it
 // creates sits in one `webdav-mcp-smoke-<uuid>`
 // folder, deleted at the end, and one local temporary folder.
 
@@ -219,8 +220,14 @@ async function checkShares(
 			{ path: file },
 			"Sharing is not available here"
 		);
+		await refused(
+			client,
+			"share_files",
+			{ paths: [file], with: ["admin"] },
+			"Sharing is not available here"
+		);
 		log(
-			"create_share_links, list_shares and stop_sharing said sharing is not available here"
+			"create_share_links, share_files, list_shares and stop_sharing said sharing is not available here"
 		);
 		return;
 	}
@@ -274,6 +281,57 @@ async function checkShares(
 		);
 	}
 	log("stop_sharing turned off the link");
+	await checkShareWithGroup(client, file, questions);
+}
+
+/**
+ * Shares `file` with the smoke server's "admin" group through share_files,
+ * which asks the client once more, checks that list_shares lists the group
+ * and that stop_sharing removes it.
+ */
+async function checkShareWithGroup(
+	client: Client,
+	file: string,
+	questions: string[]
+) {
+	const asked = questions.length;
+	const shared = JSON.parse(
+		await callOk(client, "share_files", { paths: [file], with: ["admin"] })
+	) as { results: { status: string; who?: { type: string } }[] };
+	const question = questions[asked];
+	const [first] = shared.results;
+	if (
+		first?.status !== "shared" ||
+		first.who?.type !== "group" ||
+		questions.length !== asked + 1 ||
+		!question?.includes("admin (group)")
+	) {
+		throw new Error(
+			`share_files did not share with the group: ${JSON.stringify({ question, shared })}`
+		);
+	}
+	const listed = JSON.parse(
+		await callOk(client, "list_shares", { path: file })
+	) as { shares: { who: { id?: string; type: string } }[] };
+	if (
+		!listed.shares.some((s) => s.who.type === "group" && s.who.id === "admin")
+	) {
+		throw new Error(
+			`list_shares did not list the group share: ${JSON.stringify(listed)}`
+		);
+	}
+	log("share_files shared with a group once the client confirmed", {
+		question,
+	});
+	const stopped = JSON.parse(
+		await callOk(client, "stop_sharing", { path: file, with: ["admin"] })
+	) as { results: { status: string }[] };
+	if (stopped.results[0]?.status !== "stopped") {
+		throw new Error(
+			`stop_sharing did not stop the group share: ${JSON.stringify(stopped)}`
+		);
+	}
+	log("stop_sharing stopped the group share");
 }
 
 /** The tool's result, or an Error naming the call. */
