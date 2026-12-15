@@ -23,6 +23,7 @@ const SECTIONS_AT: Record<AccessLevel, string[]> = {
 		RESTORE,
 		"## Sharing",
 		"## Stopping sharing",
+		"## Making links",
 	],
 	"no-delete": [FINDING, SAVING, BACK, RESTORE],
 	"read-only": [FINDING, BACK],

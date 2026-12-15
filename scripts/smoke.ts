@@ -8,9 +8,9 @@
 // and rename_file write without replacing anything, replace_file replaces
 // only the version it was given, delete_files deletes, list_deleted_files
 // finds a deleted file in the trash and restore_deleted_files puts it back,
-// or both say the server keeps none, and list_shares lists a link share made
-// through Nextcloud's API, or says on other servers that sharing is not
-// available. Everything it
+// or both say the server keeps none, and create_share_links makes a link the
+// client confirms, list_shares lists it and stop_sharing turns it off, or on
+// other servers they say that sharing is not available. Everything it
 // creates sits in one `webdav-mcp-smoke-<uuid>`
 // folder, deleted at the end, and one local temporary folder.
 
@@ -21,7 +21,6 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { accountPaths, ocsUrl } from "../src/paths.ts";
 import type { Webdav } from "../src/webdav.ts";
 import { createWebdav } from "../src/webdav.ts";
 
@@ -124,7 +123,17 @@ async function checkTools(
 	folder: string,
 	file: string
 ) {
-	const client = new Client({ name: "webdav-mcp-smoke", version: "0.0.0" });
+	// It declares elicitation and accepts every question, the way a user
+	// allows the link create_share_links asks about.
+	const client = new Client(
+		{ name: "webdav-mcp-smoke", version: "0.0.0" },
+		{ capabilities: { elicitation: { form: {} } } }
+	);
+	const questions: string[] = [];
+	client.setRequestHandler("elicitation/create", (request) => {
+		questions.push(request.params.message);
+		return Promise.resolve({ action: "accept" as const, content: {} });
+	});
 	await client.connect(
 		new StdioClientTransport({
 			args: ["dist/index.js"],
@@ -168,7 +177,7 @@ async function checkTools(
 			);
 		}
 		log("read_file read the file", { etag });
-		await checkShares(client, webdav, folder, file);
+		await checkShares(client, webdav, folder, file, questions);
 		await checkWrites(client, folder, file);
 	} finally {
 		await client.close();
@@ -176,20 +185,28 @@ async function checkTools(
 }
 
 /**
- * On a server that shares (Nextcloud), makes a public link to `file` through
- * the OCS Share API, checks that list_shares lists it, for the file and
- * in the listing of everything shared, and that stop_sharing turns it off;
- * elsewhere, that list_shares and stop_sharing say sharing is not
- * available. Deleting `folder` at the end removes any share left.
+ * On a server that shares (Nextcloud), makes a public link to `file` with
+ * create_share_links, which asks the client once (`questions`), checks that
+ * list_shares lists it, for the file and in the listing of everything
+ * shared, and that stop_sharing turns it off; elsewhere, that the three say
+ * sharing is not available. Deleting `folder` at the end removes any share
+ * left.
  */
 async function checkShares(
 	client: Client,
 	webdav: Webdav,
 	folder: string,
-	file: string
+	file: string,
+	questions: string[]
 ) {
 	const { sharing } = await webdav.capabilities();
 	if (!sharing) {
+		await refused(
+			client,
+			"create_share_links",
+			{ paths: [file] },
+			"Sharing is not available here"
+		);
 		await refused(
 			client,
 			"list_shares",
@@ -202,36 +219,28 @@ async function checkShares(
 			{ path: file },
 			"Sharing is not available here"
 		);
-		log("list_shares and stop_sharing said sharing is not available here");
+		log(
+			"create_share_links, list_shares and stop_sharing said sharing is not available here"
+		);
 		return;
 	}
-	const config = webdav.config();
-	const accountPath = accountPaths(config, file)?.at(-1)?.path;
-	const url = ocsUrl(config, "apps/files_sharing/api/v1/shares");
-	if (!(accountPath && url)) {
-		throw new Error("The server shares, but its URL is not Nextcloud's");
+	const created = JSON.parse(
+		await callOk(client, "create_share_links", { paths: [file] })
+	) as { results: { status: string; url?: string }[] };
+	const link = created.results[0]?.url;
+	if (
+		created.results[0]?.status !== "created" ||
+		!link ||
+		questions.length !== 1 ||
+		!questions[0]?.includes(file)
+	) {
+		throw new Error(
+			`create_share_links did not make the link: ${JSON.stringify({ created, questions })}`
+		);
 	}
-	const made = await fetch(url, {
-		body: new URLSearchParams({
-			path: accountPath,
-			shareType: "3",
-			...(sharing.linkPasswordEnforced && {
-				password: `Smoke-${randomUUID()}`,
-			}),
-		}),
-		headers: {
-			Accept: "application/json",
-			Authorization: `Basic ${Buffer.from(`${config.username}:${config.password}`).toString("base64")}`,
-			"OCS-APIRequest": "true",
-		},
-		method: "POST",
-		redirect: "manual",
+	log("create_share_links made a link once the client confirmed", {
+		question: questions[0],
 	});
-	const link = ((await made.json()) as { ocs?: { data?: { url?: string } } })
-		.ocs?.data?.url;
-	if (!(made.ok && link)) {
-		throw new Error(`Could not make a link share: HTTP ${made.status}`);
-	}
 	const forFile = JSON.parse(
 		await callOk(client, "list_shares", { path: file })
 	) as { shares: { url?: string; via?: string; who: { type: string } }[] };

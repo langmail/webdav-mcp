@@ -8,6 +8,7 @@ import { buildInstructions } from "./instructions.js";
 import { attachSkill } from "./skills.js";
 import { registerCopyFiles } from "./tools/copy-files.js";
 import { registerCreateFolder } from "./tools/create-folder.js";
+import { registerCreateShareLinks } from "./tools/create-share-links.js";
 import { registerDeleteFiles } from "./tools/delete-files.js";
 import { registerDownloadFile } from "./tools/download-file.js";
 import { registerListDeletedFiles } from "./tools/list-deleted-files.js";
@@ -60,6 +61,7 @@ export async function createServer(
 	registerListDeletedFiles(server, webdav);
 	registerRestoreDeletedFiles(server, webdav);
 	registerListShares(server, webdav);
+	registerCreateShareLinks(server, webdav);
 	registerStopSharing(server, webdav);
 	return server;
 }

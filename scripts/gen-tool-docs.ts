@@ -28,6 +28,8 @@ const LEVEL_TEXT: Record<string, string> = {
 
 /** For a tool that changes something other than files, what it does. */
 const TOOL_TEXT: Record<string, string> = {
+	create_share_links:
+		"Lets anyone with the link open a file or folder, once the user confirms; changes no file.",
 	stop_sharing: "Takes away access others have; changes no file.",
 };
 

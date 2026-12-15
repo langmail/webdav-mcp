@@ -9,7 +9,8 @@
 //                deleted files back from the trash, but never overwrites or
 //                deletes anything.
 //   everything   also overwrites and deletes files, sees who the files
-//                are shared with and stops sharing them.
+//                are shared with, makes links to them (each after the user
+//                confirms it) and stops sharing them.
 //
 // A tool outside the level is left out of the tool list. A client may still
 // call it from a list it cached at a higher level; that call gets an in-band
@@ -41,6 +42,7 @@ const DEFAULT_ACCESS: AccessLevel = "everything";
 export const TOOL_ACCESS: Readonly<Record<string, AccessLevel>> = {
 	copy_files: "no-delete",
 	create_folder: "no-delete",
+	create_share_links: "everything",
 	delete_files: "everything",
 	download_file: "no-delete",
 	list_deleted_files: "read-only",

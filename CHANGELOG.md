@@ -1,3 +1,10 @@
+# [1.3.0](https://github.com/langmail/webdav-mcp/compare/v1.2.0...v1.3.0) (2026-12-14)
+
+
+### Features
+
+* let the agent stop sharing a file or folder ([#71](https://github.com/langmail/webdav-mcp/issues/71)) ([f0713b1](https://github.com/langmail/webdav-mcp/commit/f0713b190a50be3ab83baecddc245c899cb80479)), closes [#60](https://github.com/langmail/webdav-mcp/issues/60)
+
 # [1.2.0](https://github.com/langmail/webdav-mcp/compare/v1.1.0...v1.2.0) (2026-12-14)
 
 
