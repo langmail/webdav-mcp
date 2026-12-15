@@ -116,39 +116,37 @@ interface OcsShare {
 const shares = async (): Promise<OcsShare[]> =>
 	(await ocs("GET", "apps/files_sharing/api/v1/shares")) as OcsShare[];
 
-async function setUp() {
-	await Promise.all(
-		[owner, sam, samantha].map((user) =>
-			ocs(
-				"POST",
-				"cloud/users",
-				{
-					displayName: "name" in user ? user.name : user.id,
-					password: owner.password,
-					userid: user.id,
-				},
-				admin
-			)
-		)
+/** Creates a user as the admin. */
+const addUser = (id: string, displayName: string) =>
+	ocs(
+		"POST",
+		"cloud/users",
+		{ displayName, password: owner.password, userid: id },
+		admin
 	);
+
+async function setUp() {
+	// One after the other: Nextcloud on SQLite refuses users made at once.
+	await addUser(owner.id, owner.id);
+	await addUser(sam.id, sam.name);
+	await addUser(samantha.id, samantha.name);
 	await dav("MKCOL", `${folder}/`);
 	await dav("MKCOL", `${folder}/Tax 2025/`);
 	await dav("PUT", `${folder}/Tax 2025/Receipts.csv`, "date,amount\n");
 	await dav("MKCOL", `${folder}/Photos/`);
 }
 
-/** Removes the users, with the owner's files and shares. */
-async function tearDown() {
-	await Promise.all(
-		[owner, sam, samantha].map((user) =>
-			ocs(
-				"DELETE",
-				`cloud/users/${encodeURIComponent(user.id)}`,
-				{},
-				admin
-			).catch(() => undefined)
-		)
+/** Removes a user as the admin, with their files and shares. */
+const removeUser = (id: string) =>
+	ocs("DELETE", `cloud/users/${encodeURIComponent(id)}`, {}, admin).catch(
+		() => undefined
 	);
+
+/** Removes the users, one after the other. */
+async function tearDown() {
+	await removeUser(owner.id);
+	await removeUser(sam.id);
+	await removeUser(samantha.id);
 }
 
 const DATE = /30 April|April 30|2027-04-30|30\.0?4\.2027/u;
