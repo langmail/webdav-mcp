@@ -171,6 +171,8 @@ By default it listens on `127.0.0.1:3000`, which only this computer reaches. Its
 
 Over HTTP the server's computer is not yours, so no tool reaches its files: `download_file` is left out, and `save_file` and `replace_file` take only text. `--access` and `MCP_ACCESS` work as over stdio.
 
+Confirming a share over HTTP needs a client that supports MCP elicitation on protocol revision 2026-07-28. The server keeps nothing between requests, so a client on an older revision cannot show the confirmation over HTTP: `create_share_links` and `share_files` then share nothing and point you to your server's web app. Over stdio, elicitation works on either revision.
+
 ### With Docker
 
 Each release publishes an image for `linux/amd64` and `linux/arm64` to `ghcr.io/langmail/webdav-mcp`, tagged with its version and `latest`. It runs the server [over HTTP](#over-http) as a non-root user, listening on every interface, so it does not start without `MCP_AUTH_TOKEN`:
@@ -238,7 +240,7 @@ webdav-mcp runs on your computer, started by your MCP client, or as a service [o
 - **It stays inside one folder.** Every path the agent passes is a path under `WEBDAV_URL`, or under `WEBDAV_ROOT` when you set it. A path with `..` that climbs out of that folder is refused, and so is a file the server lists outside it.
 - **Only two tools overwrite or delete.** `replace_file` replaces a file's content, and only when nobody changed the file since the agent read it. `delete_files` deletes, and tells the agent whether your server keeps a trash (Nextcloud and ownCloud do) or the files are gone for good. Saving, moving, copying and renaming never replace anything. The `no-delete` access level leaves both tools out.
 - **It reads and writes local files only where the agent says, and only over stdio.** `save_file` and `replace_file` can upload a file from your computer, and `download_file` writes to it but never replaces a local file; at `read-only` it is left out, so nothing is written to your computer. Paths through a hidden file or folder, such as `~/.ssh` or `~/.bashrc`, are refused both ways.
-- **Nothing is shared without you.** `create_share_links` shows you what the link will open, for whom and until when, and makes it only when you allow it. `share_files` names each person, group or email address, what they can do and until when, and shares only when you allow it. An MCP client that cannot ask you (no elicitation support) gets a refusal, and you can share in your server's web app.
+- **Nothing is shared without you.** `create_share_links` shows you what the link will open, for whom and until when, and makes it only when you allow it. `share_files` names each person, group or email address, what they can do and until when, and shares only when you allow it. An MCP client that cannot ask you (no elicitation support, or [over HTTP](#over-http) an older protocol revision) gets a refusal, and you can share in your server's web app.
 
 ### Access levels
 
