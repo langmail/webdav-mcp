@@ -1,3 +1,15 @@
+# [1.8.0](https://github.com/langmail/webdav-mcp/compare/v1.7.0...v1.8.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* share with an ownCloud account by its email address ([#85](https://github.com/langmail/webdav-mcp/issues/85)) ([1542a6c](https://github.com/langmail/webdav-mcp/commit/1542a6cdfbfcea23637042f42c6207e4e5f272ab)), closes [#76](https://github.com/langmail/webdav-mcp/issues/76)
+
+
+### Features
+
+* let the agent put deleted files back where they were ([#69](https://github.com/langmail/webdav-mcp/issues/69)) ([44fa7ea](https://github.com/langmail/webdav-mcp/commit/44fa7ea023d34fa8cb4bff38367ac3493014639c))
+
 # [1.7.0](https://github.com/langmail/webdav-mcp/compare/v1.6.0...v1.7.0) (2026-12-15)
 
 
