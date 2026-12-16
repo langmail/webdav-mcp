@@ -281,21 +281,44 @@ export function trashUrl(config: WebdavConfig): URL | undefined {
 	return url;
 }
 
+/** A Nextcloud file id: digits only, so it cannot move the URL it goes in. */
+const FILE_ID = /^\d+$/u;
+
 /**
- * Whether `href` is an item directly in the trash at `trash` (not the trash
- * itself), on the same origin.
+ * Where Nextcloud lists the earlier versions of the file with `fileId`, in
+ * the account WEBDAV_URL belongs to (`<DAV root>versions/<user>/versions/<fileId>/`),
+ * or undefined when WEBDAV_URL is not a `remote.php/dav/files/<user>/` URL
+ * or `fileId` is not a file id. Like the trash, it sits above WEBDAV_URL on
+ * the same origin; only a PROPFIND ever goes there.
  */
-export function isInTrash(trash: URL, href: string): boolean {
+export function versionsUrl(
+	config: WebdavConfig,
+	fileId: string
+): URL | undefined {
+	const match = NEXTCLOUD_FILES.exec(config.baseUrl.pathname)?.groups;
+	if (!(match?.davRoot && match.user && FILE_ID.test(fileId))) {
+		return;
+	}
+	const url = new URL(config.baseUrl.origin);
+	url.pathname = `${match.davRoot}versions/${match.user}/versions/${fileId}/`;
+	return url;
+}
+
+/**
+ * Whether `href` is an item directly in the folder at `folder` (not the
+ * folder itself), on the same origin: an item in the trash, or a version.
+ */
+export function isDirectlyIn(folder: URL, href: string): boolean {
 	let url: URL;
 	try {
-		url = new URL(href, trash);
+		url = new URL(href, folder);
 	} catch {
 		return false;
 	}
 	const own = decodedSegments(url.pathname);
-	const base = decodedSegments(trash.pathname);
+	const base = decodedSegments(folder.pathname);
 	return (
-		url.origin === trash.origin &&
+		url.origin === folder.origin &&
 		own !== null &&
 		base !== null &&
 		own.length === base.length + 1 &&

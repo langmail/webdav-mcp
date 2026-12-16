@@ -2,14 +2,15 @@
 // server answers PROPFIND Depth 1, an optional SEARCH, GET of the files
 // given content, OCS GETs answered by a function, PUT and MKCOL, which add
 // to the tree (PUT honours If-Match and If-None-Match), DELETE, and MOVE and
-// COPY, which refuse to replace anything when sent Overwrite: F, and an
-// optional trash, restored the way Nextcloud does.
+// COPY, which refuse to replace anything when sent Overwrite: F, an
+// optional trash, restored the way Nextcloud does, and optional versions.
 
 import { readConfig } from "../config.js";
 import type {
 	Capabilities,
 	DeletedEntry,
 	Entry,
+	FileVersion,
 	SearchQuery,
 	Webdav,
 } from "../webdav.js";
@@ -54,6 +55,11 @@ export function fakeWebdav(
 		sharing?: Capabilities["sharing"];
 		/** Whether the server reports a trash, or the items in a fake one. */
 		trash?: boolean | DeletedEntry[];
+		/**
+		 * Path → its earlier versions, newest first, when the server keeps
+		 * versions (any given, even none).
+		 */
+		versions?: Record<string, FileVersion[]>;
 		/** The capabilities lookup failed. */
 		unanswered?: boolean;
 	} = {}
@@ -197,7 +203,7 @@ export function fakeWebdav(
 		capabilities: () =>
 			Promise.resolve({
 				undelete: Boolean(options.trash),
-				versioning: false,
+				versioning: Boolean(options.versions),
 				...(options.sharing && { sharing: options.sharing }),
 				...(options.unanswered && { unanswered: true as const }),
 			}),
@@ -223,6 +229,20 @@ export function fakeWebdav(
 						}
 					: { status: "no_trash" as const }
 			),
+		async listVersions(path) {
+			if (!options.versions) {
+				return { status: "no_versions" as const };
+			}
+			const [current] = await webdav.propfind(path, 0);
+			if (!current || current.isFolder) {
+				return fail(400, `${path} is a folder`);
+			}
+			return {
+				current,
+				status: "ok" as const,
+				versions: [...(options.versions[path] ?? [])],
+			};
+		},
 		restoreFromTrash(item) {
 			writes.push({
 				headers: new Headers(),

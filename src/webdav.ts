@@ -12,12 +12,13 @@ import {
 	accountPathToPath,
 	capabilitiesUrl,
 	hrefToPath,
-	isInTrash,
+	isDirectlyIn,
 	isUnderRoot,
 	ocsUrl,
 	resolvePath,
 	searchArbiterCandidates,
 	trashUrl,
+	versionsUrl,
 } from "./paths.js";
 
 /** At most this many same-origin redirects are followed per request. */
@@ -53,6 +54,25 @@ export interface DeletedEntry {
 	/** Its own name in the trash, which restoreFromTrash needs. */
 	trashName: string;
 }
+
+/** An earlier version of a file. */
+export interface FileVersion {
+	/** Who saved it, as the server names them, where it says. */
+	author?: string | undefined;
+	/** ISO 8601 (UTC), when it was saved. */
+	saved: string;
+	/** Bytes. */
+	size?: number | undefined;
+}
+
+/**
+ * The earlier versions of a file, or why there are none to list.
+ * `no_versions` is a server that keeps none; `unreachable` one that does, on
+ * a WEBDAV_URL that does not name the account (`remote.php/webdav/`).
+ */
+type Versions =
+	| { current: Entry; status: "ok"; versions: FileVersion[] }
+	| { status: "no_versions" | "unreachable" };
 
 /**
  * The server's trash: its items under the root, or why it cannot be listed.
@@ -200,7 +220,7 @@ function parseTrash(config: WebdavConfig, trash: URL, xml: string) {
 	const entries: DeletedEntry[] = [];
 	for (const response of responses) {
 		const href = text(response.href);
-		if (!(href && isInTrash(trash, href))) {
+		if (!(href && isDirectlyIn(trash, href))) {
 			continue;
 		}
 		// A folder's href ends in a slash.
@@ -232,6 +252,61 @@ function parseTrash(config: WebdavConfig, trash: URL, xml: string) {
 		});
 	}
 	return entries;
+}
+
+const FILE_ID_BODY = `<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><d:getetag/><oc:fileid/></d:prop></d:propfind>`;
+
+const VERSIONS_BODY = `<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns"><d:prop><d:getcontentlength/><d:getlastmodified/><nc:version-author/></d:prop></d:propfind>`;
+
+/**
+ * The versions in a PROPFIND body of the versions folder at `folder`, newest
+ * first. Nextcloud lists the current content too, as the version saved at
+ * the file's modified time: the newest one saved then is left out.
+ */
+function parseVersions(
+	folder: URL,
+	xml: string,
+	current: Entry
+): FileVersion[] {
+	const doc = parser.parse(xml) as Xml;
+	const responses =
+		((doc.multistatus as Xml | undefined)?.response as Xml[] | undefined) ?? [];
+	const versions: FileVersion[] = [];
+	for (const response of responses) {
+		const href = text(response.href);
+		if (!(href && isDirectlyIn(folder, href))) {
+			continue;
+		}
+		const props = okProps(response);
+		// Nextcloud names each version by when it was saved, in seconds.
+		const seconds = Number(new URL(href, folder).pathname.split("/").at(-1));
+		const modified = text(props.getlastmodified);
+		const date = Number.isInteger(seconds)
+			? new Date(seconds * 1000)
+			: new Date(modified ?? "");
+		if (Number.isNaN(date.getTime())) {
+			continue;
+		}
+		const size = Number(text(props.getcontentlength));
+		versions.push({
+			...(text(props["version-author"]) && {
+				author: text(props["version-author"]),
+			}),
+			saved: date.toISOString(),
+			size:
+				Number.isFinite(size) && text(props.getcontentlength)
+					? size
+					: undefined,
+		});
+	}
+	versions.sort((a, b) => b.saved.localeCompare(a.saved));
+	const now = versions.findIndex((v) => v.saved === current.modified);
+	if (now >= 0) {
+		versions.splice(now, 1);
+	}
+	return versions;
 }
 
 const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
@@ -307,6 +382,12 @@ export interface Webdav {
 	 * are none to list. Throws a WebdavError when the trash cannot be read.
 	 */
 	listTrash: () => Promise<Trash>;
+	/**
+	 * The file at `path` as it is now and its earlier versions in Nextcloud,
+	 * newest first, or why there are none to list. Throws a WebdavError when
+	 * the file or its versions cannot be read, or `path` is a folder.
+	 */
+	listVersions: (path: string) => Promise<Versions>;
 	/**
 	 * The `data` of a GET (or `method`) to the OCS `endpoint` (such as
 	 * `apps/files_sharing/api/v1/shares`) on a Nextcloud or ownCloud server,
@@ -565,11 +646,11 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 	});
 
 	/**
-	 * One request to Nextcloud's trash, which sits above the root
-	 * (trashUrl), so a redirect is never followed. `refused` is the message
+	 * One request to Nextcloud's trash or a file's versions, which sit above
+	 * the root (trashUrl, versionsUrl), so a redirect is never followed. `refused` is the message
 	 * for a status other than 2xx.
 	 */
-	const toTrash = async (
+	const aboveRoot = async (
 		url: URL,
 		init: { body?: string; headers: Record<string, string>; method: string },
 		refused: (status: number) => string
@@ -646,7 +727,7 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 			if (!url) {
 				return { status: "unreachable" };
 			}
-			const response = await toTrash(
+			const response = await aboveRoot(
 				url,
 				{
 					body: TRASH_BODY,
@@ -664,6 +745,61 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 				status: "ok",
 			};
 		},
+		async listVersions(path) {
+			const config = configOrThrow();
+			const { versioning } = await getCapabilities();
+			if (!versioning) {
+				return { status: "no_versions" };
+			}
+			if (!versionsUrl(config, "0")) {
+				return { status: "unreachable" };
+			}
+			const response = await request("PROPFIND", path, {
+				body: FILE_ID_BODY,
+				headers: {
+					"Content-Type": "application/xml; charset=utf-8",
+					Depth: "0",
+				},
+			});
+			const xml = await response.text();
+			const [current] = parseMultistatus(config, xml);
+			if (!current) {
+				throw new WebdavError(
+					`The WebDAV server did not describe ${path}. Nothing was changed.`
+				);
+			}
+			if (current.isFolder) {
+				throw new WebdavError(
+					`${path} is a folder: the server keeps earlier versions of files only. Nothing was changed. Use list_folder to see the files in it.`
+				);
+			}
+			const responses = (
+				(parser.parse(xml) as Xml).multistatus as Xml | undefined
+			)?.response as Xml[] | undefined;
+			const fileId = text(okProps(responses?.[0] ?? {}).fileid) ?? "";
+			const url = versionsUrl(config, fileId);
+			if (!url) {
+				return { status: "unreachable" };
+			}
+			const listed = await aboveRoot(
+				url,
+				{
+					body: VERSIONS_BODY,
+					headers: {
+						"Content-Type": "application/xml; charset=utf-8",
+						Depth: "1",
+					},
+					method: "PROPFIND",
+				},
+				(status) =>
+					`The WebDAV server answered the request for the versions of ${path} with HTTP ${status}, so they cannot be listed here. Nothing was changed. The user can see them in the server's web interface.`
+			);
+			return {
+				current,
+				status: "ok",
+				versions: parseVersions(url, await listed.text(), current),
+			};
+		},
 		async restoreFromTrash(item) {
 			const trash = trashUrl(configOrThrow());
 			if (!trash) {
@@ -674,7 +810,7 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 			const name = encodeURIComponent(item.trashName);
 			// Nextcloud restores an item when it is moved to its restore folder,
 			// next to the trash.
-			await toTrash(
+			await aboveRoot(
 				new URL(name, trash),
 				{
 					// No Overwrite: F, which Nextcloud refuses here with 412; the
