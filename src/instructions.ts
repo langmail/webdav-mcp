@@ -54,7 +54,7 @@ const SECTIONS: readonly Section[] = [
 		tools: ["restore_deleted_files", "list_deleted_files"],
 	},
 	{
-		text: 'For "how did this file change?" or "what did it say last week?", use list_file_versions: it lists the earlier versions the server keeps of a file, with when each was saved; the content at a moment is the newest version saved at or before it.',
+		text: 'For "how did this file change?" or "when was it last edited?", use list_file_versions: it lists the earlier versions the server keeps of a file, with when each was saved; the content at a moment is the newest version saved at or before it. It cannot read an earlier version: read_file reads only the content as it is now.',
 		tools: ["list_file_versions"],
 	},
 	{

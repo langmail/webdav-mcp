@@ -281,7 +281,11 @@ function parseVersions(
 		}
 		const props = okProps(response);
 		// Nextcloud names each version by when it was saved, in seconds.
-		const seconds = Number(new URL(href, folder).pathname.split("/").at(-1));
+		const name = new URL(href, folder).pathname
+			.split("/")
+			.filter((s) => s !== "")
+			.at(-1);
+		const seconds = Number(name);
 		const modified = text(props.getlastmodified);
 		const date = Number.isInteger(seconds)
 			? new Date(seconds * 1000)
