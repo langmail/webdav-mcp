@@ -86,6 +86,8 @@ type Args = z.infer<typeof inputSchema>;
 /** A person, group or address the server can share with. */
 interface Recipient {
 	email?: string;
+	/** The server found it as an exact match for the search. */
+	exact?: true;
 	id: string;
 	name: string;
 	/** OCS share type: 0 user, 1 group, 4 email. */
@@ -93,10 +95,13 @@ interface Recipient {
 	type: "email" | "group" | "user";
 }
 
+/** A recipient as a result shows it. */
+type Shown = Omit<Recipient, "exact" | "shareType">;
+
 /** One outcome, for a path and recipient, a path alone or a name alone. */
 interface Outcome {
 	access?: Share["access"];
-	candidates?: Omit<Recipient, "shareType">[];
+	candidates?: Shown[];
 	note?: string;
 	path?: string;
 	status:
@@ -107,7 +112,7 @@ interface Outcome {
 		| "shared"
 		| "updated";
 	until?: string;
-	who?: Omit<Recipient, "shareType">;
+	who?: Shown;
 	with?: string;
 }
 
@@ -150,29 +155,43 @@ const lower = (value: string): string => value.trim().toLowerCase();
 const list = (value: unknown): Json[] =>
 	Array.isArray(value) ? (value as Json[]) : [];
 
+/** One person, group or address in a sharees answer, or undefined. */
+function recipientOf(raw: Json, exact: boolean): Recipient | undefined {
+	const value = (raw.value ?? {}) as Json;
+	const shareType = Number(value.shareType);
+	const type = TYPES[shareType];
+	const id = str(value.shareWith);
+	if (!(type && id)) {
+		return;
+	}
+	// Nextcloud sends the email here; ownCloud sends none.
+	const unique = str(raw.shareWithDisplayNameUnique);
+	const email = unique?.includes("@") ? unique : undefined;
+	return {
+		id,
+		name: str(raw.label) ?? id,
+		shareType,
+		type,
+		...(type !== "email" && email && { email }),
+		...(exact && { exact: true as const }),
+	};
+}
+
 /** The people, groups and addresses in a sharees answer, each once. */
 function recipientsIn(data: unknown): Recipient[] {
 	const all = (data ?? {}) as Json;
 	const exact = (all.exact ?? {}) as Json;
 	const found = new Map<string, Recipient>();
 	for (const key of ["users", "groups", "emails"]) {
-		for (const raw of [...list(exact[key]), ...list(all[key])]) {
-			const value = (raw.value ?? {}) as Json;
-			const shareType = Number(value.shareType);
-			const type = TYPES[shareType];
-			const id = str(value.shareWith);
-			if (!(type && id)) {
-				continue;
+		const raws = [
+			...list(exact[key]).map((raw) => recipientOf(raw, true)),
+			...list(all[key]).map((raw) => recipientOf(raw, false)),
+		];
+		for (const r of raws) {
+			const at = r && `${r.shareType}:${lower(r.id)}`;
+			if (r && at && !found.has(at)) {
+				found.set(at, r);
 			}
-			const unique = str(raw.shareWithDisplayNameUnique);
-			const email = unique?.includes("@") ? unique : undefined;
-			found.set(`${shareType}:${lower(id)}`, {
-				id,
-				name: str(raw.label) ?? id,
-				shareType,
-				type,
-				...(type !== "email" && email && { email }),
-			});
 		}
 	}
 	return [...found.values()];
@@ -187,7 +206,18 @@ const isNamed = (r: Recipient, wanted: string): boolean =>
 		(v) => v !== undefined && lower(v) === wanted
 	);
 
-const shown = ({ shareType: _, ...r }: Recipient) => r;
+/**
+ * Whether the server found the user as an exact match for the address
+ * `wanted`, by an email it does not send (ownCloud), not by a display name.
+ */
+const isFoundBy = (r: Recipient, wanted: string): boolean =>
+	wanted.includes("@") &&
+	r.type === "user" &&
+	r.exact === true &&
+	r.email === undefined &&
+	lower(r.name) !== wanted;
+
+const shown = ({ exact: _, shareType: __, ...r }: Recipient): Shown => r;
 
 /** The one recipient `name` means, or why there is none. */
 async function resolve(
@@ -206,7 +236,10 @@ async function resolve(
 	const wanted = lower(name);
 	// A user whose email is the address, and the address itself, are two
 	// matches: users set their own email, so the user picks.
-	const matches = found.filter((r) => isNamed(r, wanted));
+	const matches = found
+		.filter((r) => isNamed(r, wanted) || isFoundBy(r, wanted))
+		// The address is the one the server found them by.
+		.map((r) => (isFoundBy(r, wanted) ? { ...r, email: name } : r));
 	const [only] = matches;
 	if (only && matches.length === 1) {
 		return only;
@@ -219,6 +252,14 @@ async function resolve(
 			candidates,
 			note: `"${name}" matches ${matches.length} people, groups or addresses on the server. Ask the user which one they mean, then call again with its id or email address.`,
 			status: "ambiguous",
+			with: name,
+		};
+	}
+	// Nextcloud offers any address as an email share; ownCloud offers none.
+	if (wanted.includes("@") && !found.some((r) => r.type === "email")) {
+		return {
+			note: `No account on this server has the address "${name}", and this server shares only with its accounts, not with this email address. Nothing was shared with it. Tell the user, and offer a link anyone can open (create_share_links) to send them instead.`,
+			status: "failed",
 			with: name,
 		};
 	}
