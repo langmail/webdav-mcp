@@ -86,6 +86,49 @@ const SEARCH: Record<string, object> = {
 			users: [user("sam", "Sam", "sam@example.org")],
 		},
 	},
+	// ownCloud 10 sends no email, finds the account by it under exact, and
+	// offers an address without one only as a federated share.
+	"robin@example.org": {
+		exact: {
+			groups: [],
+			remotes: [],
+			users: [
+				{ label: "Robin", value: { shareType: 0, shareWith: "robin" } },
+				// Another user whose display name is the address.
+				{
+					label: "robin@example.org",
+					value: { shareType: 0, shareWith: "mallory" },
+				},
+			],
+		},
+		groups: [],
+		remotes: [],
+		users: [],
+	},
+	"guest@example.org": {
+		exact: {
+			groups: [],
+			remotes: [
+				{
+					label: "guest@example.org",
+					value: { shareType: 6, shareWith: "guest@example.org" },
+				},
+			],
+			users: [],
+		},
+		users: [],
+	},
+	// An ownCloud user whose display name is the address.
+	"eve@example.org": {
+		exact: {
+			users: [
+				{
+					label: "eve@example.org",
+					value: { shareType: 0, shareWith: "mallory" },
+				},
+			],
+		},
+	},
 	Taylor: {
 		exact: {
 			users: [
@@ -283,6 +326,56 @@ describe("share_files", () => {
 		expect(
 			body.results[0].candidates.map((c: { type: string }) => c.type)
 		).toEqual(["user", "email"]);
+	});
+
+	it("shares with the ownCloud account the server finds by its address", async () => {
+		const fake = server();
+		const { call, questions } = await connect(fake.webdav, "accept");
+		const body = JSON.parse(
+			(await call({ paths: ["/Budget.ods"], with: ["Robin@example.org"] })).text
+		);
+		expect(questions).toEqual([
+			"Robin (user robin, Robin@example.org) can view /Budget.ods (file) with no end date unless the server sets one.\nThe server may email Robin about it.\nAllow?",
+		]);
+		expect(fake.sent[0]?.params).toMatchObject({
+			shareType: "0",
+			shareWith: "robin",
+		});
+		expect(body.results[0]).toMatchObject({
+			status: "shared",
+			who: { id: "robin", type: "user" },
+		});
+	});
+
+	it("says an ownCloud server shares only with accounts when no account has the address", async () => {
+		const fake = server();
+		const { call, questions } = await connect(fake.webdav, "accept");
+		const body = JSON.parse(
+			(
+				await call({
+					paths: ["/Budget.ods"],
+					with: ["guest@example.org", "eve@example.org"],
+				})
+			).text
+		);
+		expect(questions).toEqual([]);
+		expect(fake.sent).toEqual([]);
+		expect(body.counts).toEqual({ failed: 2 });
+		expect(body.results[0]).toMatchObject({
+			status: "failed",
+			with: "guest@example.org",
+		});
+		expect(body.results[0].note).toContain(
+			"shares only with its accounts, not with this email address"
+		);
+		expect(body.results[0].note).toContain("create_share_links");
+		// Found only by a display name, never as the address.
+		expect(body.results[1]).toMatchObject({
+			status: "failed",
+			with: "eve@example.org",
+		});
+		expect(body.results[1].note).toContain("No account on this server");
+		expect(body.results[1].candidates).toBeUndefined();
 	});
 
 	it("never matches an address against a display name", async () => {
