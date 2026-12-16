@@ -685,6 +685,7 @@ ${item("/remote.php/dav/trashbin/bob/trash/x.txt.d1", "<nc:trashbin-original-loc
 					name: "Old",
 					path: "/Old",
 					size: 2048,
+					trashName: "Old.d1796900000",
 				},
 				{
 					contentType: "text/plain",
@@ -693,6 +694,7 @@ ${item("/remote.php/dav/trashbin/bob/trash/x.txt.d1", "<nc:trashbin-original-loc
 					name: "a & b.txt",
 					path: "/Notes/a & b.txt",
 					size: 3,
+					trashName: "a & b.txt.d1796920923",
 				},
 			],
 			status: "ok",
@@ -766,5 +768,56 @@ ${item("/remote.php/dav/trashbin/bob/trash/x.txt.d1", "<nc:trashbin-original-loc
 			).listTrash()
 		).toEqual({ status: "unreachable" });
 		expect(calls).toHaveLength(1);
+	});
+});
+
+describe("restoreFromTrash", () => {
+	const item = {
+		isFolder: false,
+		name: "a & b.txt",
+		path: "/Notes/a & b.txt",
+		trashName: "a & b.txt.d1796920923",
+	};
+
+	it("moves the item to Nextcloud's restore folder, never following a redirect", async () => {
+		const { calls, fetchImpl } = stubFetch(new Response(null, { status: 201 }));
+		await createWebdav(
+			{
+				WEBDAV_PASSWORD: "secret",
+				WEBDAV_URL: "https://cloud.example.com/remote.php/dav/files/alex/Work/",
+				WEBDAV_USERNAME: "alex",
+			},
+			fetchImpl
+		).restoreFromTrash(item);
+		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+			"MOVE https://cloud.example.com/remote.php/dav/trashbin/alex/trash/a%20%26%20b.txt.d1796920923",
+		]);
+		expect(calls[0]?.headers.get("destination")).toBe(
+			"https://cloud.example.com/remote.php/dav/trashbin/alex/restore/a%20%26%20b.txt.d1796920923"
+		);
+		expect(calls[0]?.headers.get("overwrite")).toBeNull();
+		expect(calls[0]?.redirect).toBe("manual");
+	});
+
+	it("says what was not restored when the server refuses", async () => {
+		const { fetchImpl } = stubFetch(new Response(null, { status: 403 }));
+		await expect(
+			createWebdav(
+				{
+					WEBDAV_PASSWORD: "secret",
+					WEBDAV_URL: "https://cloud.example.com/remote.php/dav/files/alex/",
+					WEBDAV_USERNAME: "alex",
+				},
+				fetchImpl
+			).restoreFromTrash(item)
+		).rejects.toThrow("HTTP 403. Nothing was restored");
+	});
+
+	it("refuses without a request on a URL that does not name the account", async () => {
+		const { calls, fetchImpl } = stubFetch();
+		await expect(
+			createWebdav(env, fetchImpl).restoreFromTrash(item)
+		).rejects.toThrow("cannot be reached");
+		expect(calls).toEqual([]);
 	});
 });

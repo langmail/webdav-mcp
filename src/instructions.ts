@@ -50,6 +50,10 @@ const SECTIONS: readonly Section[] = [
 		tools: ["list_deleted_files"],
 	},
 	{
+		text: "To bring deleted files back, pass every path the user asked for, as list_deleted_files returned it, to restore_deleted_files in one call: it puts each back where it was and never replaces what is there.",
+		tools: ["restore_deleted_files", "list_deleted_files"],
+	},
+	{
 		text: 'For "who can see this?" or "what have I shared?", use list_shares: it names the people, groups, email addresses and links that can open a file or folder, including through a folder above it, on Nextcloud and ownCloud, and says when a server has no sharing.',
 		tools: ["list_shares"],
 	},

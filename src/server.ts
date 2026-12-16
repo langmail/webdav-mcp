@@ -18,6 +18,7 @@ import { registerMoveFiles } from "./tools/move-files.js";
 import { registerReadFile } from "./tools/read-file.js";
 import { registerRenameFile } from "./tools/rename-file.js";
 import { registerReplaceFile } from "./tools/replace-file.js";
+import { registerRestoreDeletedFiles } from "./tools/restore-deleted-files.js";
 import { registerSaveFile } from "./tools/save-file.js";
 import { registerSearchFiles } from "./tools/search-files.js";
 import { registerShareFiles } from "./tools/share-files.js";
@@ -77,6 +78,7 @@ export async function createServer(
 	registerReplaceFile(server, webdav, localFiles);
 	registerDeleteFiles(server, webdav);
 	registerListDeletedFiles(server, webdav);
+	registerRestoreDeletedFiles(server, webdav);
 	registerListShares(server, webdav);
 	registerCreateShareLinks(server, webdav);
 	registerShareFiles(server, webdav);

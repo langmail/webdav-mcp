@@ -7,11 +7,11 @@
 // it, and create_folder, save_file, download_file, move_files, copy_files
 // and rename_file write without replacing anything, replace_file replaces
 // only the version it was given, delete_files deletes, list_deleted_files
-// finds a deleted file in the trash, or says the server keeps none, and
-// create_share_links makes a link the client confirms, list_shares lists it
-// and stop_sharing turns it off, share_files shares with a group the client
-// confirms and stop_sharing stops it, or on other servers they say that
-// sharing is not available. Everything it
+// finds a deleted file in the trash and restore_deleted_files puts it back,
+// or both say the server keeps none, and create_share_links makes a link the
+// client confirms, list_shares lists it and stop_sharing turns it off,
+// share_files shares with a group the client confirms and stop_sharing stops
+// it, or on other servers they say that sharing is not available. Everything it
 // creates sits in one `webdav-mcp-smoke-<uuid>`
 // folder, deleted at the end, and one local temporary folder.
 
@@ -488,7 +488,8 @@ async function checkReplaceAndDelete(
 
 /**
  * list_deleted_files finds `deleted` in the trash when delete_files said it
- * went there, and otherwise says the server keeps no trash.
+ * went there and restore_deleted_files puts it back once its folder, deleted
+ * after it, is back; otherwise both say the server keeps no trash.
  */
 async function checkTrash(client: Client, deleted: string, deletedTo: string) {
 	const folder = deleted.slice(0, deleted.lastIndexOf("/"));
@@ -506,6 +507,31 @@ async function checkTrash(client: Client, deleted: string, deletedTo: string) {
 			);
 		}
 		log("list_deleted_files found the deleted file in the trash", found);
+		// The folder it was in is deleted too: it stays in the trash until
+		// that folder is back.
+		expectStatuses(
+			"restore_deleted_files without its folder",
+			await callOk(client, "restore_deleted_files", { paths: [deleted] }),
+			["failed"]
+		);
+		const restored = JSON.parse(
+			await callOk(client, "restore_deleted_files", {
+				paths: [folder, deleted],
+			})
+		);
+		const back = JSON.parse(await callOk(client, "list_folder", { folder }));
+		if (
+			restored.counts?.restored !== 2 ||
+			!back.entries?.some((f: { path: string }) => f.path === deleted)
+		) {
+			throw new Error(
+				`restore_deleted_files did not put back ${folder} and ${deleted}: ${JSON.stringify(restored)}`
+			);
+		}
+		log(
+			"restore_deleted_files put the folder and the file back, once the folder was",
+			restored.counts
+		);
 		return;
 	}
 	if (!listed.note?.includes("keeps no trash")) {
@@ -514,6 +540,15 @@ async function checkTrash(client: Client, deleted: string, deletedTo: string) {
 		);
 	}
 	log("list_deleted_files said the server keeps no trash");
+	const restored = JSON.parse(
+		await callOk(client, "restore_deleted_files", { paths: [deleted] })
+	);
+	if (!restored.note?.includes("keeps no trash")) {
+		throw new Error(
+			`restore_deleted_files did not say there is no trash: ${JSON.stringify(restored)}`
+		);
+	}
+	log("restore_deleted_files said the server keeps no trash");
 }
 
 /** The statuses in a move_files or copy_files result. */

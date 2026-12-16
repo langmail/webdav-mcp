@@ -1,8 +1,9 @@
 // A Webdav for tool tests: a tree of entries in memory, listed the way a
 // server answers PROPFIND Depth 1, an optional SEARCH, GET of the files
-// given content, OCS GETs answered by a function, PUT and MKCOL, which add to the tree (PUT honours If-Match
-// and If-None-Match), DELETE, and MOVE and COPY, which refuse to replace
-// anything when sent Overwrite: F.
+// given content, OCS GETs answered by a function, PUT and MKCOL, which add
+// to the tree (PUT honours If-Match and If-None-Match), DELETE, and MOVE and
+// COPY, which refuse to replace anything when sent Overwrite: F, and an
+// optional trash, restored the way Nextcloud does.
 
 import { readConfig } from "../config.js";
 import type {
@@ -58,6 +59,7 @@ export function fakeWebdav(
 	} = {}
 ) {
 	const all = [entry("/"), ...entries];
+	const trash = Array.isArray(options.trash) ? [...options.trash] : [];
 	const listed: string[] = [];
 	/** Each OCS request. */
 	const ocsCalls: {
@@ -216,11 +218,33 @@ export function fakeWebdav(
 			Promise.resolve(
 				options.trash
 					? {
-							entries: options.trash === true ? [] : options.trash,
+							entries: [...trash],
 							status: "ok" as const,
 						}
 					: { status: "no_trash" as const }
 			),
+		restoreFromTrash(item) {
+			writes.push({
+				headers: new Headers(),
+				method: "RESTORE",
+				path: item.path,
+			});
+			const index = trash.findIndex((t) => t.trashName === item.trashName);
+			if (index < 0) {
+				return fail(404, `${item.trashName} not in the trash`);
+			}
+			trash.splice(index, 1);
+			// As Nextcloud does: the top folder when its folder is gone, a
+			// renamed copy when its path is taken.
+			let path = all.some((e) => e.path === parentOf(item.path) && e.isFolder)
+				? item.path
+				: `/${item.name}`;
+			if (all.some((e) => e.path === path)) {
+				path = `${path} (restored)`;
+			}
+			all.push(entry(item.isFolder ? `${path}/` : path));
+			return Promise.resolve();
+		},
 		ocs(endpoint, params = {}, method = "GET") {
 			ocsCalls.push({ endpoint, method, params });
 			if (!options.ocs) {

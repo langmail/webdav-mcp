@@ -12,6 +12,7 @@ const HEADING = /^## .*/gmu;
 const FINDING = "## Finding the file the user means";
 const SAVING = "## Saving where the user would";
 const BACK = "## Bringing files back";
+const RESTORE = "## Putting deleted files back";
 const SECTIONS_AT: Record<AccessLevel, string[]> = {
 	everything: [
 		FINDING,
@@ -19,12 +20,13 @@ const SECTIONS_AT: Record<AccessLevel, string[]> = {
 		"## Changing a file",
 		"## Deleting",
 		BACK,
+		RESTORE,
 		"## Sharing",
 		"## Stopping sharing",
 		"## Making links",
 		"## Sharing with people",
 	],
-	"no-delete": [FINDING, SAVING, BACK],
+	"no-delete": [FINDING, SAVING, BACK, RESTORE],
 	"read-only": [FINDING, BACK],
 };
 const LEVELS: readonly AccessLevel[] = ["read-only", "no-delete", "everything"];
