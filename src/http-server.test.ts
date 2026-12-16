@@ -1,10 +1,17 @@
 import type { Server } from "node:http";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
+import {
+	Client,
+	StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it } from "vitest";
 import type { HttpConfig } from "./http-config.js";
 import { startHttpServer } from "./http-server.js";
 import { createServer } from "./server.js";
+import { CANNOT_ASK as LINK_CANNOT_ASK } from "./tools/create-share-links.js";
+import { entry, fakeWebdav } from "./tools/fake-webdav.js";
+import { CANNOT_ASK as SHARE_CANNOT_ASK } from "./tools/share-files.js";
 import { createWebdav } from "./webdav.js";
 
 const INITIALIZE = JSON.stringify({
@@ -143,5 +150,142 @@ describe("startHttpServer", () => {
 			},
 		});
 		expect(proxied.status).toBe(200);
+	});
+});
+
+const SHARES = "apps/files_sharing/api/v1/shares";
+const SHAREES = "apps/files_sharing/api/v1/sharees";
+
+/** A Nextcloud account that shares; `posted` holds every share it made. */
+function sharingWebdav() {
+	const posted: Partial<Record<string, string>>[] = [];
+	const fake = fakeWebdav([entry("/Budget.ods")], {
+		ocs: (endpoint, params, method) => {
+			if (endpoint === SHAREES) {
+				return {
+					exact: {
+						users: [
+							{
+								label: "Sam",
+								shareWithDisplayNameUnique: "sam@example.org",
+								value: { shareType: 0, shareWith: "sam" },
+							},
+						],
+					},
+				};
+			}
+			if (method === "GET") {
+				return [];
+			}
+			posted.push(params);
+			return {
+				expiration: null,
+				id: posted.length,
+				permissions: Number(params.permissions),
+				share_type: Number(params.shareType),
+				share_with: params.shareWith,
+				share_with_displayname: params.shareWith && "Sam",
+				url:
+					endpoint === SHARES && params.shareType === "3"
+						? `https://cloud.example.com/s/new${posted.length}`
+						: undefined,
+			};
+		},
+		sharing: {
+			linkExpiryEnforced: false,
+			linkPasswordEnforced: false,
+			linkUpload: true,
+			links: true,
+		},
+		url: "https://cloud.example.com/remote.php/dav/files/alex/Work/",
+	});
+	return { posted, webdav: fake.webdav };
+}
+
+/**
+ * Starts the server for `webdav` and connects a client that supports form
+ * elicitation and accepts every question, on protocol 2026-07-28 with
+ * `modern`, else on a 2025-era revision.
+ */
+async function connectConfirming(
+	webdav: ReturnType<typeof sharingWebdav>["webdav"],
+	modern: boolean
+) {
+	server = await startHttpServer(
+		{ authToken: undefined, host: "127.0.0.1", port: 0 },
+		() => createServer("everything", webdav, { localFiles: false })
+	);
+	const { port } = server.address() as AddressInfo;
+	const questions: string[] = [];
+	const client = new Client(
+		{ name: "test", version: "0.0.0" },
+		{
+			capabilities: { elicitation: { form: {} } },
+			...(modern && {
+				versionNegotiation: { mode: { pin: "2026-07-28" } },
+			}),
+		}
+	);
+	client.setRequestHandler("elicitation/create", (elicit) => {
+		questions.push(elicit.params.message);
+		return Promise.resolve({ action: "accept" as const, content: {} });
+	});
+	await client.connect(
+		new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`))
+	);
+	const call = async (name: string, args: Record<string, unknown>) => {
+		const result = (await client.callTool({ arguments: args, name })) as {
+			content: { text: string }[];
+			isError?: boolean;
+		};
+		return {
+			isError: result.isError === true,
+			text: result.content[0]?.text ?? "",
+		};
+	};
+	return { call, client, questions };
+}
+
+const LINK = { paths: ["/Budget.ods"] };
+const WITH_SAM = { paths: ["/Budget.ods"], with: ["Sam"] };
+
+// Each 2025-era request reaches a fresh server (the SDK's stateless
+// fallback), which keeps nothing between requests: neither the elicitation
+// capability declared at initialize nor the answer to an elicitation/create
+// would reach the server running tools/call. Confirming needs 2026-07-28,
+// which sends both with the request. The README's Over HTTP section says so.
+describe("confirming a share over HTTP", () => {
+	it("shares once the user accepts, on protocol 2026-07-28", async () => {
+		const { posted, webdav } = sharingWebdav();
+		const { call, client, questions } = await connectConfirming(webdav, true);
+		try {
+			const link = await call("create_share_links", LINK);
+			const shared = await call("share_files", WITH_SAM);
+			expect(JSON.parse(link.text).counts).toEqual({ created: 1 });
+			expect(JSON.parse(shared.text).counts).toEqual({ shared: 1 });
+			expect(questions).toHaveLength(2);
+			expect(posted).toHaveLength(2);
+		} finally {
+			await client.close();
+		}
+	});
+
+	it("shares nothing on a 2025-era revision, as the client cannot ask", async () => {
+		const { posted, webdav } = sharingWebdav();
+		const { call, client, questions } = await connectConfirming(webdav, false);
+		try {
+			expect(await call("create_share_links", LINK)).toEqual({
+				isError: true,
+				text: LINK_CANNOT_ASK,
+			});
+			expect(await call("share_files", WITH_SAM)).toEqual({
+				isError: true,
+				text: SHARE_CANNOT_ASK,
+			});
+			expect(questions).toEqual([]);
+			expect(posted).toEqual([]);
+		} finally {
+			await client.close();
+		}
 	});
 });
