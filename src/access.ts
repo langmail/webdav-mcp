@@ -47,6 +47,7 @@ export const TOOL_ACCESS: Readonly<Record<string, AccessLevel>> = {
 	delete_files: "everything",
 	download_file: "no-delete",
 	list_deleted_files: "read-only",
+	list_file_versions: "read-only",
 	list_folder: "read-only",
 	list_shares: "everything",
 	move_files: "no-delete",

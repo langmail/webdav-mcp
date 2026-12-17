@@ -8,8 +8,9 @@
 // and rename_file write without replacing anything, replace_file replaces
 // only the version it was given, delete_files deletes, list_deleted_files
 // finds a deleted file in the trash and restore_deleted_files puts it back,
-// or both say the server keeps none, and create_share_links makes a link the
-// client confirms, list_shares lists it and stop_sharing turns it off,
+// or both say the server keeps none, list_file_versions lists the content a
+// replaced file had before, or says the server keeps none, and
+// create_share_links makes a link the client confirms, list_shares lists it and stop_sharing turns it off,
 // share_files shares with a group the client confirms and stop_sharing stops
 // it, or on other servers they say that sharing is not available. Everything it
 // creates sits in one `webdav-mcp-smoke-<uuid>`
@@ -463,6 +464,7 @@ async function checkReplaceAndDelete(
 	log("replace_file replaced the file and refused a stale ETag", {
 		etag: replaced.etag,
 	});
+	await checkVersions(client, notes, replaced.etag);
 
 	const deleted = await callOk(client, "delete_files", { paths: [notes] });
 	expectStatuses("delete_files", deleted, ["deleted"]);
@@ -484,6 +486,40 @@ async function checkReplaceAndDelete(
 		}
 	);
 	await checkTrash(client, notes, JSON.parse(deleted).deleted_to);
+}
+
+/**
+ * On Nextcloud, list_file_versions lists the content `notes` had before it
+ * was replaced, 8 bytes ("# Notes\n"), and the content it has now; on
+ * other servers it says they keep no versions.
+ */
+async function checkVersions(client: Client, notes: string, etag: string) {
+	const listed = JSON.parse(
+		await callOk(client, "list_file_versions", { path: notes })
+	);
+	if (!process.env.WEBDAV_URL?.includes("/remote.php/dav/files/")) {
+		if (!listed.note?.includes("keeps no earlier versions")) {
+			throw new Error(
+				`list_file_versions did not say there are no versions: ${JSON.stringify(listed)}`
+			);
+		}
+		log("list_file_versions said the server keeps no versions");
+		return;
+	}
+	if (
+		listed.current?.etag !== etag ||
+		listed.current.size !== 15 ||
+		listed.versions?.[0]?.size !== 8 ||
+		!listed.versions[0].saved
+	) {
+		throw new Error(
+			`list_file_versions did not list the earlier version of ${notes}: ${JSON.stringify(listed)}`
+		);
+	}
+	log("list_file_versions listed the version from before the change", {
+		total: listed.total,
+		version: listed.versions[0],
+	});
 }
 
 /**

@@ -153,6 +153,7 @@ describe("main --http", () => {
 		);
 		expect(names.sort()).toEqual([
 			"list_deleted_files",
+			"list_file_versions",
 			"list_folder",
 			"read_file",
 			"search_files",

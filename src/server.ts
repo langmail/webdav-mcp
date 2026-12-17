@@ -12,6 +12,7 @@ import { registerCreateShareLinks } from "./tools/create-share-links.js";
 import { registerDeleteFiles } from "./tools/delete-files.js";
 import { registerDownloadFile } from "./tools/download-file.js";
 import { registerListDeletedFiles } from "./tools/list-deleted-files.js";
+import { registerListFileVersions } from "./tools/list-file-versions.js";
 import { registerListFolder } from "./tools/list-folder.js";
 import { registerListShares } from "./tools/list-shares.js";
 import { registerMoveFiles } from "./tools/move-files.js";
@@ -79,6 +80,7 @@ export async function createServer(
 	registerDeleteFiles(server, webdav);
 	registerListDeletedFiles(server, webdav);
 	registerRestoreDeletedFiles(server, webdav);
+	registerListFileVersions(server, webdav);
 	registerListShares(server, webdav);
 	registerCreateShareLinks(server, webdav);
 	registerShareFiles(server, webdav);

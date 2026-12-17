@@ -821,3 +821,153 @@ describe("restoreFromTrash", () => {
 		expect(calls).toEqual([]);
 	});
 });
+
+describe("listVersions", () => {
+	const account = {
+		WEBDAV_PASSWORD: "secret",
+		WEBDAV_URL: "https://cloud.example.com/remote.php/dav/files/alex/Work/",
+		WEBDAV_USERNAME: "alex",
+	};
+	const versionsOn = () =>
+		Response.json({
+			ocs: { data: { capabilities: { files: { versioning: true } } } },
+		});
+	const file = (fileId: string, folder = false) =>
+		new Response(
+			`<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/remote.php/dav/files/alex/Work/${folder ? "Old/" : "v.txt"}</d:href><d:propstat><d:prop><oc:fileid>${fileId}</oc:fileid><d:resourcetype>${folder ? "<d:collection/>" : ""}</d:resourcetype><d:getlastmodified>Wed, 16 Dec 2026 10:19:54 GMT</d:getlastmodified><d:getetag>"now"</d:getetag><d:getcontentlength>9</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`,
+			{ status: 207 }
+		);
+	const version = (href: string, props: string) =>
+		`<d:response><d:href>${href}</d:href><d:propstat><d:prop>${props}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat><d:propstat><d:prop><nc:version-label/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>`;
+	// As Nextcloud 35 answers: the folder, then every version, the current
+	// content among them.
+	const versions = `<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns">
+${version("/remote.php/dav/versions/alex/versions/76/", "<d:resourcetype><d:collection/></d:resourcetype>")}
+${version("/remote.php/dav/versions/alex/versions/76/1797416389", "<d:getlastmodified>Wed, 16 Dec 2026 10:19:49 GMT</d:getlastmodified><d:getcontentlength>3</d:getcontentlength><nc:version-author>alex</nc:version-author>")}
+${version("/remote.php/dav/versions/alex/versions/76/1797416394", "<d:getlastmodified>Wed, 16 Dec 2026 10:19:54 GMT</d:getlastmodified><d:getcontentlength>9</d:getcontentlength><nc:version-author>alex</nc:version-author>")}
+${version("/remote.php/dav/versions/alex/versions/76/1797416392", "<d:getlastmodified>Wed, 16 Dec 2026 10:19:52 GMT</d:getlastmodified><d:getcontentlength>7</d:getcontentlength>")}
+${version("/remote.php/dav/versions/bob/versions/76/1797416000", "<d:getcontentlength>1</d:getcontentlength>")}
+</d:multistatus>`;
+
+	it("finds the file's id, then lists its earlier versions above the root, newest first", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			versionsOn(),
+			file("76"),
+			new Response(versions, { status: 207 })
+		);
+		const listed = await createWebdav(account, fetchImpl).listVersions(
+			"/v.txt"
+		);
+		expect(listed).toEqual({
+			current: expect.objectContaining({
+				etag: '"now"',
+				modified: "2026-12-16T10:19:54.000Z",
+				path: "/v.txt",
+				size: 9,
+			}),
+			status: "ok",
+			versions: [
+				{ saved: "2026-12-16T10:19:52.000Z", size: 7 },
+				{ author: "alex", saved: "2026-12-16T10:19:49.000Z", size: 3 },
+			],
+		});
+		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+			"GET https://cloud.example.com/ocs/v2.php/cloud/capabilities?format=json",
+			"PROPFIND https://cloud.example.com/remote.php/dav/files/alex/Work/v.txt",
+			"PROPFIND https://cloud.example.com/remote.php/dav/versions/alex/versions/76/",
+		]);
+		expect(calls[1]?.headers.get("depth")).toBe("0");
+		expect(String(calls[1]?.body)).toContain("<oc:fileid/>");
+		expect(calls[2]?.headers.get("depth")).toBe("1");
+		expect(calls[2]?.redirect).toBe("manual");
+	});
+
+	it("does not follow a redirect from the versions", async () => {
+		const { calls, fetchImpl } = stubFetch(
+			versionsOn(),
+			file("76"),
+			Response.redirect("https://evil.example/versions", 307)
+		);
+		await expect(
+			createWebdav(account, fetchImpl).listVersions("/v.txt")
+		).rejects.toThrow("HTTP 307");
+		expect(calls).toHaveLength(3);
+	});
+
+	it("sends nothing above the root for a file id that is not one", async () => {
+		const { calls, fetchImpl } = stubFetch(versionsOn(), file("../../files"));
+		await expect(
+			createWebdav(account, fetchImpl).listVersions("/v.txt")
+		).rejects.toThrow("did not give the id");
+		expect(calls).toHaveLength(2);
+	});
+
+	it("says it cannot tell, rather than that there are none, when the capabilities go unanswered", async () => {
+		const { calls, fetchImpl } = stubFetch(new Response("", { status: 503 }));
+		await expect(
+			createWebdav(account, fetchImpl).listVersions("/v.txt")
+		).rejects.toThrow("did not say whether it keeps earlier versions");
+		expect(calls).toHaveLength(1);
+	});
+
+	it("reads a version's time from its name when its href ends in a slash", async () => {
+		const { fetchImpl } = stubFetch(
+			versionsOn(),
+			file("76"),
+			new Response(
+				`<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns">
+${version("/remote.php/dav/versions/alex/versions/76/1797416392/", "<d:getlastmodified>Wed, 16 Dec 2026 10:19:52 GMT</d:getlastmodified><d:getcontentlength>7</d:getcontentlength>")}
+</d:multistatus>`,
+				{ status: 207 }
+			)
+		);
+		const listed = await createWebdav(account, fetchImpl).listVersions(
+			"/v.txt"
+		);
+		expect(listed).toMatchObject({
+			versions: [{ saved: "2026-12-16T10:19:52.000Z", size: 7 }],
+		});
+	});
+
+	it("refuses a folder", async () => {
+		const { calls, fetchImpl } = stubFetch(versionsOn(), file("12", true));
+		await expect(
+			createWebdav(account, fetchImpl).listVersions("/Old")
+		).rejects.toThrow("is a folder");
+		expect(calls).toHaveLength(2);
+	});
+
+	it("says there are no versions, without a request to the file, when the server keeps none", async () => {
+		const off = stubFetch(
+			Response.json({
+				ocs: { data: { capabilities: { files: { versioning: false } } } },
+			})
+		);
+		expect(
+			await createWebdav(account, off.fetchImpl).listVersions("/v.txt")
+		).toEqual({ status: "no_versions" });
+		expect(off.calls).toHaveLength(1);
+		const other = stubFetch();
+		expect(
+			await createWebdav(env, other.fetchImpl).listVersions("/v.txt")
+		).toEqual({ status: "no_versions" });
+		expect(other.calls).toEqual([]);
+	});
+
+	it("says versions cannot be reached through a remote.php/webdav/ URL", async () => {
+		const { calls, fetchImpl } = stubFetch(versionsOn());
+		expect(
+			await createWebdav(
+				{
+					...account,
+					WEBDAV_URL: "https://cloud.example.com/remote.php/webdav/",
+				},
+				fetchImpl
+			).listVersions("/v.txt")
+		).toEqual({ status: "unreachable" });
+		expect(calls).toHaveLength(1);
+	});
+});

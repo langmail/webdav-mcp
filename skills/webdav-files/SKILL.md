@@ -52,12 +52,18 @@ unsure about for them to decide.
 
 ## Bringing files back
 
-<!-- tools: list_deleted_files -->
+<!-- tools: list_deleted_files, list_file_versions -->
 
 When the user misses a file, look for it where it should be first; if it is
 not there, look in the trash with list_deleted_files and tell them where it
 was and when it was deleted. When it cannot list a trash, tell the user
 what it says: with no trash at all, only a backup kept elsewhere has it.
+
+When the file is there but the user misses what it said, or asks when it
+changed, list its earlier versions with list_file_versions and name the
+version by when it was saved, as the user would ("the one from Tuesday
+afternoon"); they open its content from the file's versions in the server's
+web interface.
 
 ## Putting deleted files back
 

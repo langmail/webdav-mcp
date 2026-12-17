@@ -54,6 +54,10 @@ const SECTIONS: readonly Section[] = [
 		tools: ["restore_deleted_files", "list_deleted_files"],
 	},
 	{
+		text: 'For "how did this file change?" or "when was it last edited?", use list_file_versions: it lists the earlier versions the server keeps of a file, with when each was saved; the content at a moment is the newest version saved at or before it. It cannot read an earlier version: read_file reads only the content as it is now.',
+		tools: ["list_file_versions"],
+	},
+	{
 		text: 'For "who can see this?" or "what have I shared?", use list_shares: it names the people, groups, email addresses and links that can open a file or folder, including through a folder above it, on Nextcloud and ownCloud, and says when a server has no sharing.',
 		tools: ["list_shares"],
 	},

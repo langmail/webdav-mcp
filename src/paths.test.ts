@@ -13,6 +13,7 @@ import {
 	resolvePath,
 	searchArbiterCandidates,
 	trashUrl,
+	versionsUrl,
 } from "./paths.js";
 
 function config(root?: string): WebdavConfig {
@@ -363,6 +364,24 @@ describe("the Nextcloud trash", () => {
 			trashUrl(nextcloud("https://cloud.example.com/remote.php/webdav/"))
 		).toBeUndefined();
 		expect(trashUrl(config())).toBeUndefined();
+	});
+
+	it("finds a file's versions in the account, only for a file id", () => {
+		const account = nextcloud(
+			"https://cloud.example.com/nc/remote.php/dav/files/a%40b/Work/"
+		);
+		expect(versionsUrl(account, "76")?.href).toBe(
+			"https://cloud.example.com/nc/remote.php/dav/versions/a%40b/versions/76/"
+		);
+		expect(versionsUrl(account, "../../files/a%40b")).toBeUndefined();
+		expect(versionsUrl(account, "")).toBeUndefined();
+		expect(
+			versionsUrl(
+				nextcloud("https://cloud.example.com/remote.php/webdav/"),
+				"76"
+			)
+		).toBeUndefined();
+		expect(versionsUrl(config(), "76")).toBeUndefined();
 	});
 
 	it("turns where an item was in the account into a path under the root", () => {
