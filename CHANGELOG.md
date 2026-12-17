@@ -1,3 +1,10 @@
+# [1.9.0](https://github.com/langmail/webdav-mcp/compare/v1.8.0...v1.9.0) (2026-12-17)
+
+
+### Features
+
+* let the agent see the earlier versions of a file ([#89](https://github.com/langmail/webdav-mcp/issues/89)) ([18bb74f](https://github.com/langmail/webdav-mcp/commit/18bb74ffaecfe102998ed47be74e76932ad2a326)), closes [#56](https://github.com/langmail/webdav-mcp/issues/56) [#57](https://github.com/langmail/webdav-mcp/issues/57)
+
 # [1.8.0](https://github.com/langmail/webdav-mcp/compare/v1.7.0...v1.8.0) (2026-12-16)
 
 
