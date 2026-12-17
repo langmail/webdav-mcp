@@ -152,7 +152,28 @@ jobs:
           npx semantic-release --repository-url git@github.com:langmail/webdav-mcp.git
           after=$(jq -r .version package.json)
           # @semantic-release/npm writes the new version into package.json only when it releases
-          if [ "$after" != "$before" ]; then echo "version=$after" >> "$GITHUB_OUTPUT"; fi
+          if [ "$after" != "$before" ]; then
+            echo "version=$after" >> "$GITHUB_OUTPUT"
+            echo "latest=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A re-run finds main already past this commit, so semantic-release
+          # publishes nothing. If an earlier attempt released this commit (a v*
+          # tag on the release commit whose parent it is), finish that release:
+          # check the tag out, so the image carries its package.json version.
+          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+            for tag in $(git tag --list 'v*'); do
+              if [ "$(git rev-parse -q --verify "$tag^{commit}^1")" = "$GITHUB_SHA" ]; then
+                echo "Re-run: finishing the release of $tag"
+                git checkout --detach "$tag"
+                echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+                # A newer release since then keeps :latest.
+                newest=$(git tag --list 'v*' --sort=v:refname | tail -n 1)
+                echo "latest=$([ "$tag" = "$newest" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done
+          fi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LEFTHOOK: "0"
@@ -177,12 +198,20 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
           MCP_PUBLISHER_VERSION: v1.8.23
         run: |
+          # A re-run after this step succeeded must still reach the image steps.
+          name=$(jq -r .name server.json | sed 's|/|%2F|g')
+          if curl -fsS -o /dev/null "https://registry.modelcontextprotocol.io/v0/servers/$name/versions/$VERSION"; then
+            echo "The MCP Registry already lists $VERSION"
+            exit 0
+          fi
           jq --arg v "$VERSION" '.version = $v | .packages[0].version = $v' server.json > server.tmp && mv server.tmp server.json
           curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
           ./mcp-publisher login github-oidc
           ./mcp-publisher publish
-      # The image steps run here too, and only when semantic-release published
-      # a version, so a run that releases nothing pushes nothing.
+      # The image steps run here too, and only when this run (or, on a re-run,
+      # an earlier attempt) released a version, so a run that releases nothing
+      # pushes nothing. Pushing the same tags again is harmless, and :latest
+      # moves only to the newest release.
       - name: Set up QEMU
         if: steps.release.outputs.version != ''
         uses: docker/setup-qemu-action@v4
@@ -204,7 +233,7 @@ jobs:
           images: ghcr.io/langmail/webdav-mcp
           tags: |
             type=raw,value=${{ steps.release.outputs.version }}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ steps.release.outputs.latest == 'true' }}
       - name: Build and push the container image
         if: steps.release.outputs.version != ''
         uses: docker/build-push-action@v7
