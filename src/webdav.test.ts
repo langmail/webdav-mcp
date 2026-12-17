@@ -898,10 +898,38 @@ ${version("/remote.php/dav/versions/bob/versions/76/1797416000", "<d:getcontentl
 
 	it("sends nothing above the root for a file id that is not one", async () => {
 		const { calls, fetchImpl } = stubFetch(versionsOn(), file("../../files"));
-		expect(
-			await createWebdav(account, fetchImpl).listVersions("/v.txt")
-		).toEqual({ status: "unreachable" });
+		await expect(
+			createWebdav(account, fetchImpl).listVersions("/v.txt")
+		).rejects.toThrow("did not give the id");
 		expect(calls).toHaveLength(2);
+	});
+
+	it("says it cannot tell, rather than that there are none, when the capabilities go unanswered", async () => {
+		const { calls, fetchImpl } = stubFetch(new Response("", { status: 503 }));
+		await expect(
+			createWebdav(account, fetchImpl).listVersions("/v.txt")
+		).rejects.toThrow("did not say whether it keeps earlier versions");
+		expect(calls).toHaveLength(1);
+	});
+
+	it("reads a version's time from its name when its href ends in a slash", async () => {
+		const { fetchImpl } = stubFetch(
+			versionsOn(),
+			file("76"),
+			new Response(
+				`<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns">
+${version("/remote.php/dav/versions/alex/versions/76/1797416392/", "<d:getlastmodified>Wed, 16 Dec 2026 10:19:52 GMT</d:getlastmodified><d:getcontentlength>7</d:getcontentlength>")}
+</d:multistatus>`,
+				{ status: 207 }
+			)
+		);
+		const listed = await createWebdav(account, fetchImpl).listVersions(
+			"/v.txt"
+		);
+		expect(listed).toMatchObject({
+			versions: [{ saved: "2026-12-16T10:19:52.000Z", size: 7 }],
+		});
 	});
 
 	it("refuses a folder", async () => {

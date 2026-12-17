@@ -62,7 +62,8 @@ what it says: with no trash at all, only a backup kept elsewhere has it.
 When the file is there but the user misses what it said, or asks when it
 changed, list its earlier versions with list_file_versions and name the
 version by when it was saved, as the user would ("the one from Tuesday
-afternoon").
+afternoon"); they open its content from the file's versions in the server's
+web interface.
 
 ## Putting deleted files back
 

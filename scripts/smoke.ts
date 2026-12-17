@@ -9,8 +9,8 @@
 // only the version it was given, delete_files deletes, list_deleted_files
 // finds a deleted file in the trash and restore_deleted_files puts it back,
 // or both say the server keeps none, list_file_versions lists the content a
-// replaced file had before, or says the server keeps none, and create_share_links makes a link the
-// client confirms, list_shares lists it and stop_sharing turns it off,
+// replaced file had before, or says the server keeps none, and
+// create_share_links makes a link the client confirms, list_shares lists it and stop_sharing turns it off,
 // share_files shares with a group the client confirms and stop_sharing stops
 // it, or on other servers they say that sharing is not available. Everything it
 // creates sits in one `webdav-mcp-smoke-<uuid>`

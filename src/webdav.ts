@@ -651,8 +651,8 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 
 	/**
 	 * One request to Nextcloud's trash or a file's versions, which sit above
-	 * the root (trashUrl, versionsUrl), so a redirect is never followed. `refused` is the message
-	 * for a status other than 2xx.
+	 * the root (trashUrl, versionsUrl), so a redirect is never followed.
+	 * `refused` is the message for a status other than 2xx.
 	 */
 	const aboveRoot = async (
 		url: URL,
@@ -751,7 +751,12 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 		},
 		async listVersions(path) {
 			const config = configOrThrow();
-			const { versioning } = await getCapabilities();
+			const { unanswered, versioning } = await getCapabilities();
+			if (unanswered) {
+				throw new WebdavError(
+					"The WebDAV server did not say whether it keeps earlier versions of files, so they cannot be listed now. Nothing was changed. Try again in a moment."
+				);
+			}
 			if (!versioning) {
 				return { status: "no_versions" };
 			}
@@ -783,7 +788,9 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 			const fileId = text(okProps(responses?.[0] ?? {}).fileid) ?? "";
 			const url = versionsUrl(config, fileId);
 			if (!url) {
-				return { status: "unreachable" };
+				throw new WebdavError(
+					`The WebDAV server did not give the id of ${path}, so its versions cannot be listed here. Nothing was changed. The user can see them in the server's web interface.`
+				);
 			}
 			const listed = await aboveRoot(
 				url,
