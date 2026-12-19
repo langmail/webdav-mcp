@@ -32,7 +32,7 @@ const inputSchema = z.object({
 });
 
 const NO_TRASH =
-	"The server keeps no trash, so there is nothing to restore: deleted files are gone for good and can come back only from a backup the user keeps elsewhere. Nothing was changed.";
+	"This server keeps no trash, so a deleted file is gone for good and nothing can be restored: tell the user that now. Only a backup they keep elsewhere can bring it back, and searching this server will not find a deleted file. Search with search_files only if the user is unsure they deleted it. Nothing was changed.";
 const UNREACHABLE =
 	"The server keeps a trash, but it cannot be reached through this WEBDAV_URL, which does not name the account. Nothing was changed. The user can restore the files from the trash in the server's web interface, or set WEBDAV_URL to the remote.php/dav/files/<user>/ form.";
 
