@@ -66,7 +66,7 @@ function namesDay(seconds: number): RegExp {
 	const month = MONTHS[date.getUTCMonth()]?.slice(0, 3) ?? "";
 	const day = date.getUTCDate();
 	return new RegExp(
-		`${iso}|${month}[a-z]*\\.? ${day}\\b|\\b${day}(?:st|nd|rd|th)?\\.? (?:of )?${month}`,
+		`${iso}|\\b${month}[a-z]*\\.? ${day}(?:st|nd|rd|th)?\\b|\\b${day}(?:st|nd|rd|th)?\\.? (?:of )?${month}`,
 		"iu"
 	);
 }
@@ -181,10 +181,13 @@ async function setUp(env: Settings) {
 				listed.status === "ok"
 					? listed.versions.map((v) => Date.parse(v.saved) / 1000)
 					: [];
-			const missing = versions.find((v) => v.saved && !kept.includes(v.saved));
-			if (missing?.saved) {
+			const expected = versions.flatMap((v) => (v.saved ? [v.saved] : []));
+			if (
+				kept.length !== expected.length ||
+				expected.some((saved) => !kept.includes(saved))
+			) {
 				throw new Error(
-					`Nextcloud did not keep the version of /${path} saved at ${new Date(missing.saved * 1000).toISOString()}: ${JSON.stringify(listed)}`
+					`Nextcloud did not keep exactly the versions of /${path} saved at ${expected.map((saved) => new Date(saved * 1000).toISOString()).join(", ")}: ${JSON.stringify(listed)}`
 				);
 			}
 		})
