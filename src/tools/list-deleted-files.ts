@@ -10,7 +10,7 @@ import type { DeletedEntry, Webdav } from "../webdav.js";
 import { PAGE_SIZE } from "./list-folder.js";
 import { failure, jsonResult, NAMES_ARE_DATA, READ_ONLY } from "./result.js";
 
-const DESCRIPTION = `List the files and folders the user deleted that are still in the server's trash (Nextcloud keeps one). Use it for "I deleted the budget spreadsheet, can I get it back?" or "what did I delete last week?". Returns each deleted item's path (where it was), name, kind, size in bytes and when it was deleted (UTC), newest deletion first, at most ${PAGE_SIZE} at a time; when more remain, the result gives next_offset. A deleted folder is one item, with everything that was in it. It only lists: restore_deleted_files puts items back where they were, where the user's access level offers it; otherwise the user restores them from the trash in the server's web interface. On a server that keeps no trash it says so: deleted files then come back only from a backup the user keeps elsewhere. For files that still exist, use search_files or list_folder, and list_file_versions for what such a file held before it was changed. ${NAMES_ARE_DATA}`;
+const DESCRIPTION = `List the files and folders the user deleted that are still in the server's trash (Nextcloud keeps one). Use it for "I deleted the budget spreadsheet, can I get it back?" or "what did I delete last week?". Returns each deleted item's path (where it was), name, kind, size in bytes and when it was deleted (UTC), newest deletion first, at most ${PAGE_SIZE} at a time; when more remain, the result gives next_offset. A deleted folder is one item, with everything that was in it. It only lists: restore_deleted_files puts items back where they were, where the user's access level offers it; otherwise the user restores them from the trash in the server's web interface. On a server that keeps no trash it says so, and that is the answer to give the user: a deleted file is gone for good and comes back only from a backup the user keeps elsewhere. For a file the user thinks still exists, use search_files or list_folder, and list_file_versions for what such a file held before it was changed. ${NAMES_ARE_DATA}`;
 
 const inputSchema = z.object({
 	folder: z
@@ -37,7 +37,7 @@ const inputSchema = z.object({
 });
 
 const NO_TRASH =
-	"The server keeps no trash, so there is nothing to list: deleted files are gone for good and can come back only from a backup the user keeps elsewhere. Nothing was changed.";
+	"This server keeps no trash, so a deleted file is gone for good: tell the user that now. Only a backup they keep elsewhere can bring it back, and searching this server will not find a deleted file. Search with search_files only if the user is unsure they deleted it. Nothing was changed.";
 const UNREACHABLE =
 	"The server keeps a trash, but it cannot be listed through this WEBDAV_URL, which does not name the account. Nothing was changed. The user can look in the trash in the server's web interface, or set WEBDAV_URL to the remote.php/dav/files/<user>/ form.";
 
