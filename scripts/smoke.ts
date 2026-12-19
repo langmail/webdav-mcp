@@ -9,7 +9,8 @@
 // only the version it was given, delete_files deletes, list_deleted_files
 // finds a deleted file in the trash and restore_deleted_files puts it back,
 // or both say the server keeps none, list_file_versions lists the content a
-// replaced file had before, or says the server keeps none, and
+// replaced file had before and read_file reads it with as_of, or both say the
+// server keeps none, and
 // create_share_links makes a link the client confirms, list_shares lists it and stop_sharing turns it off,
 // share_files shares with a group the client confirms and stop_sharing stops
 // it, or on other servers they say that sharing is not available. Everything it
@@ -490,8 +491,9 @@ async function checkReplaceAndDelete(
 
 /**
  * On Nextcloud, list_file_versions lists the content `notes` had before it
- * was replaced, 8 bytes ("# Notes\n"), and the content it has now; on
- * other servers it says they keep no versions.
+ * was replaced, 8 bytes ("# Notes\n"), and the content it has now, and
+ * read_file with as_of reads that earlier content; on other servers both say
+ * they keep no versions.
  */
 async function checkVersions(client: Client, notes: string, etag: string) {
 	const listed = JSON.parse(
@@ -503,7 +505,16 @@ async function checkVersions(client: Client, notes: string, etag: string) {
 				`list_file_versions did not say there are no versions: ${JSON.stringify(listed)}`
 			);
 		}
-		log("list_file_versions said the server keeps no versions");
+		const read = await callOk(client, "read_file", {
+			as_of: "2000-01-01",
+			path: notes,
+		});
+		if (!read.includes("keeps no earlier versions")) {
+			throw new Error(
+				`read_file with as_of did not say there are no versions: ${read}`
+			);
+		}
+		log("list_file_versions and read_file said the server keeps no versions");
 		return;
 	}
 	if (
@@ -519,6 +530,25 @@ async function checkVersions(client: Client, notes: string, etag: string) {
 	log("list_file_versions listed the version from before the change", {
 		total: listed.total,
 		version: listed.versions[0],
+	});
+	const result = await client.callTool({
+		arguments: { as_of: listed.versions[0].saved, path: notes },
+		name: "read_file",
+	});
+	const [first, second] = result.content as { text?: string }[];
+	const meta = JSON.parse(first?.text ?? "{}");
+	if (
+		result.isError ||
+		second?.text !== "# Notes" ||
+		meta.etag ||
+		meta.version?.saved !== listed.versions[0].saved
+	) {
+		throw new Error(
+			`read_file with as_of did not read the earlier version of ${notes}: ${JSON.stringify(result)}`
+		);
+	}
+	log("read_file with as_of read the version from before the change", {
+		version: meta.version,
 	});
 }
 

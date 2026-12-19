@@ -6,6 +6,7 @@ import type { ZipInputFile } from "fflate";
 import { unzipSync, Zip, ZipPassThrough, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { createServer } from "../server.js";
+import { WebdavError } from "../webdav.js";
 import { entry, fakeWebdav } from "./fake-webdav.js";
 import { MAX_CHARS, MAX_IMAGE_BYTES, readFile } from "./read-file.js";
 
@@ -356,5 +357,171 @@ describe("read_file over HTTP", () => {
 		expect(JSON.stringify(result)).not.toContain("download_file");
 		const read = tools.find((t) => t.name === "read_file");
 		expect(read?.description).not.toContain("download_file");
+	});
+});
+
+describe("read_file with as_of", () => {
+	const href = (n: number) =>
+		`https://cloud.example.com/remote.php/dav/versions/alex/versions/7/${n}`;
+	const notes = {
+		...entry("/notes.txt", "2026-12-16T10:00:00.000Z", 3),
+		etag: '"now"',
+	};
+	const history = [
+		{ href: href(2), saved: "2026-12-14T09:00:00.000Z", size: 6 },
+		{ href: href(1), saved: "2026-12-10T09:00:00.000Z", size: 5 },
+	];
+	const setupVersions = (versions?: typeof history) =>
+		fakeWebdav([notes], {
+			content: {
+				"/notes.txt": "now",
+				[href(1)]: "first",
+				[href(2)]: "second\nline two\nline three",
+			},
+			...(versions && { versions: { "/notes.txt": versions } }),
+		});
+
+	it("reads the newest version saved at or before the moment, with no ETag", async () => {
+		const { gets, webdav } = setupVersions(history);
+		const result = await readFile(webdav, {
+			as_of: "2026-12-14T12:00:00+01:00",
+			path: "/notes.txt",
+		});
+		expect(contentOf(result)).toBe("second\nline two\nline three");
+		const meta = metaOf(result);
+		expect(meta).toMatchObject({
+			path: "/notes.txt",
+			size: 6,
+			version: { saved: "2026-12-14T09:00:00.000Z" },
+		});
+		expect(meta).not.toHaveProperty("etag");
+		expect(meta).not.toHaveProperty("modified");
+		expect(gets.map((g) => g.path)).toEqual([href(2)]);
+	});
+
+	it("takes a time without an offset as UTC, and a date alone as the end of that day", async () => {
+		const { webdav } = setupVersions(history);
+		const before = await readFile(webdav, {
+			as_of: "2026-12-14T08:59:59",
+			path: "/notes.txt",
+		});
+		expect(contentOf(before)).toBe("first");
+		const day = await readFile(webdav, {
+			as_of: "2026-12-14",
+			path: "/notes.txt",
+		});
+		expect(contentOf(day)).toBe("second\nline two\nline three");
+	});
+
+	it("reads the current content when the file has not changed since, still without an ETag", async () => {
+		const { webdav } = setupVersions();
+		const result = await readFile(webdav, {
+			as_of: "2026-12-18T00:00:00Z",
+			path: "/notes.txt",
+		});
+		expect(contentOf(result)).toBe("now");
+		expect(metaOf(result)).toMatchObject({
+			version: { saved: "2026-12-16T10:00:00.000Z" },
+		});
+		expect(metaOf(result)).not.toHaveProperty("etag");
+	});
+
+	it("keeps as_of in the pointer to the next part", async () => {
+		const many = Array.from({ length: 3000 }, (_, i) => "x".repeat(30) + i);
+		const { webdav } = fakeWebdav([notes], {
+			content: { [href(2)]: many.join("\n") },
+			versions: { "/notes.txt": history.slice(0, 1) },
+		});
+		const result = await readFile(webdav, {
+			as_of: "2026-12-15",
+			path: "/notes.txt",
+		});
+		expect(metaOf(result).note).toContain(
+			'path "/notes.txt" and as_of "2026-12-15" and from'
+		);
+	});
+
+	it("fails and lists the versions when the moment is older than all of them", async () => {
+		const { gets, webdav } = setupVersions(history);
+		const result = await readFile(webdav, {
+			as_of: "2026-12-01",
+			path: "/notes.txt",
+		});
+		expect(result.isError).toBe(true);
+		const { text } = result.content[0] as { text: string };
+		expect(text).toContain(
+			"2026-12-14T09:00:00.000Z, 2026-12-10T09:00:00.000Z"
+		);
+		expect(text).toContain("2026-12-16T10:00:00.000Z");
+		expect(gets).toEqual([]);
+	});
+
+	it("says in-band that a server without versions has only the current content", async () => {
+		const { gets, webdav } = setupVersions();
+		const result = await readFile(webdav, {
+			as_of: "2026-12-12",
+			path: "/notes.txt",
+		});
+		expect(result.isError).toBeUndefined();
+		expect(metaOf(result).note).toContain("keeps no earlier versions");
+		expect(gets).toEqual([]);
+	});
+
+	it("says in-band that versions cannot be reached through a URL without the account", async () => {
+		const { webdav } = setupVersions(history);
+		webdav.listVersions = () =>
+			Promise.resolve({ status: "unreachable" as const });
+		const result = await readFile(webdav, {
+			as_of: "2026-12-12",
+			path: "/notes.txt",
+		});
+		expect(result.isError).toBeUndefined();
+		expect(metaOf(result).note).toContain("does not name the account");
+	});
+
+	it("names at most the oldest ten versions when the moment is older than all of them", async () => {
+		const many = Array.from({ length: 25 }, (_, i) => ({
+			href: href(i),
+			saved: new Date(Date.UTC(2026, 11, 15, 0, 25 - i)).toISOString(),
+		}));
+		const { webdav } = setupVersions(many);
+		const result = await readFile(webdav, {
+			as_of: "2026-12-01",
+			path: "/notes.txt",
+		});
+		const { text } = result.content[0] as { text: string };
+		expect(text).toContain("keeps 25 earlier versions, the oldest 10");
+		expect(text).toContain(many[24]?.saved);
+		expect(text).not.toContain(many[14]?.saved);
+	});
+
+	it("fails with the server's answer when the version cannot be read", async () => {
+		const { webdav } = setupVersions(history);
+		webdav.getVersion = () =>
+			Promise.reject(new WebdavError("answered with HTTP 404", 404));
+		const result = await readFile(webdav, {
+			as_of: "2026-12-15",
+			path: "/notes.txt",
+		});
+		expect(result.isError).toBe(true);
+		expect((result.content[0] as { text: string }).text).toContain("HTTP 404");
+	});
+
+	it("does not point to download_file, which gets only the current content", async () => {
+		const bin = entry("/notes.bin", "2026-12-16T10:00:00.000Z", 4);
+		const { webdav } = fakeWebdav([bin], {
+			content: { [href(1)]: new Uint8Array([0, 1, 2, 0]) },
+			versions: {
+				"/notes.bin": [
+					{ href: href(1), saved: "2026-12-10T09:00:00.000Z", size: 4 },
+				],
+			},
+		});
+		const result = await readFile(webdav, {
+			as_of: "2026-12-11",
+			path: "/notes.bin",
+		});
+		expect(metaOf(result).note).toContain("no text form");
+		expect(JSON.stringify(result)).not.toContain("download_file");
 	});
 });

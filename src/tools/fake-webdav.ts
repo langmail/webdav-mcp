@@ -35,7 +35,7 @@ const parentOf = (path: string): string =>
 export function fakeWebdav(
 	entries: Entry[],
 	options: {
-		/** Path → the bytes GET returns. */
+		/** Path, or a version's href, → the bytes GET returns. */
 		content?: Record<string, Uint8Array | string>;
 		failing?: string[];
 		/** Path → the status MOVE, COPY or DELETE of it answers, such as 207 or 423. */
@@ -199,6 +199,19 @@ export function fakeWebdav(
 		}
 		return Promise.resolve(new Response(null, { status: 204 }));
 	};
+	/** A GET's response, like a server that ignores Range. */
+	const got = (path: string, init?: { headers?: HeadersInit | undefined }) => {
+		const body = content[path];
+		if (body === undefined) {
+			return Promise.reject(new Error(`GET ${path} not faked`));
+		}
+		gets.push({ path, range: new Headers(init?.headers).get("range") });
+		return Promise.resolve(
+			new Response(typeof body === "string" ? body : Buffer.from(body), {
+				headers: { ETag: '"get-etag"' },
+			})
+		);
+	};
 	const webdav: Webdav = {
 		capabilities: () =>
 			Promise.resolve({
@@ -220,6 +233,7 @@ export function fakeWebdav(
 			}
 			return result.config;
 		},
+		getVersion: (_path, version, headers) => got(version.href, { headers }),
 		listTrash: () =>
 			Promise.resolve(
 				options.trash
@@ -303,17 +317,10 @@ export function fakeWebdav(
 			if (method === "DELETE") {
 				return remove(path);
 			}
-			const body = content[path];
-			if (method !== "GET" || body === undefined) {
+			if (method !== "GET") {
 				return Promise.reject(new Error(`${method} ${path} not faked`));
 			}
-			gets.push({ path, range: new Headers(init?.headers).get("range") });
-			// Like a server that ignores Range: the whole file, every time.
-			return Promise.resolve(
-				new Response(typeof body === "string" ? body : Buffer.from(body), {
-					headers: { ETag: '"get-etag"' },
-				})
-			);
+			return got(path, init);
 		},
 		search: options.search ?? (() => Promise.resolve(undefined)),
 	};
