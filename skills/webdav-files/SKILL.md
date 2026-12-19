@@ -52,7 +52,7 @@ unsure about for them to decide.
 
 ## Bringing files back
 
-<!-- tools: list_deleted_files, list_file_versions -->
+<!-- tools: list_deleted_files, list_file_versions, read_file -->
 
 When the user misses a file, look for it where it should be first; if it is
 not there, look in the trash with list_deleted_files and tell them where it
@@ -62,8 +62,8 @@ what it says: with no trash at all, only a backup kept elsewhere has it.
 When the file is there but the user misses what it said, or asks when it
 changed, list its earlier versions with list_file_versions and name the
 version by when it was saved, as the user would ("the one from Tuesday
-afternoon"); they open its content from the file's versions in the server's
-web interface.
+afternoon"). To tell them what it said then, read it as it was at that
+moment with read_file.
 
 ## Putting deleted files back
 

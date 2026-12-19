@@ -59,6 +59,8 @@ export interface DeletedEntry {
 export interface FileVersion {
 	/** Who saved it, as the server names them, where it says. */
 	author?: string | undefined;
+	/** Its URL in the file's versions folder, which getVersion reads. */
+	href: string;
 	/** ISO 8601 (UTC), when it was saved. */
 	saved: string;
 	/** Bytes. */
@@ -280,8 +282,9 @@ function parseVersions(
 			continue;
 		}
 		const props = okProps(response);
+		const url = new URL(href, folder);
 		// Nextcloud names each version by when it was saved, in seconds.
-		const name = new URL(href, folder).pathname
+		const name = url.pathname
 			.split("/")
 			.filter((s) => s !== "")
 			.at(-1);
@@ -298,6 +301,7 @@ function parseVersions(
 			...(text(props["version-author"]) && {
 				author: text(props["version-author"]),
 			}),
+			href: url.href,
 			saved: date.toISOString(),
 			size:
 				Number.isFinite(size) && text(props.getcontentlength)
@@ -381,6 +385,15 @@ export interface Webdav {
 	capabilities: () => Promise<Capabilities>;
 	/** The settings, or a WebdavError that says what is missing. */
 	config: () => WebdavConfig;
+	/**
+	 * A GET of an earlier version of `path` that listVersions returned, with
+	 * `headers` such as Range. Throws a WebdavError when it cannot be read.
+	 */
+	getVersion: (
+		path: string,
+		version: FileVersion,
+		headers?: Record<string, string>
+	) => Promise<Response>;
 	/**
 	 * The items in Nextcloud's trash that were under the root, or why there
 	 * are none to list. Throws a WebdavError when the trash cannot be read.
@@ -748,6 +761,22 @@ function webdavFor(result: ConfigResult, fetchImpl: typeof fetch): Webdav {
 				entries: parseTrash(config, url, await response.text()),
 				status: "ok",
 			};
+		},
+		async getVersion(path, version, headers = {}) {
+			const url = new URL(version.href);
+			// listVersions keeps only versions on WEBDAV_URL's origin; checked
+			// again so the password never goes anywhere else.
+			if (url.origin !== configOrThrow().baseUrl.origin) {
+				throw new WebdavError(
+					`The version of ${path} saved at ${version.saved} is not on the WebDAV server, so it was not read. Nothing was changed.`
+				);
+			}
+			return await aboveRoot(
+				url,
+				{ headers, method: "GET" },
+				(status) =>
+					`The WebDAV server answered the request for the version of ${path} saved at ${version.saved} with HTTP ${status}, so it cannot be read here. Nothing was changed. The user can open it from the file's versions in the server's web interface.`
+			);
 		},
 		async listVersions(path) {
 			const config = configOrThrow();

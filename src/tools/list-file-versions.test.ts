@@ -16,8 +16,17 @@ const tree = [budget, entry("/Work/")];
 
 const versions = {
 	"/Budget.xlsx": [
-		{ author: "alex", saved: "2026-12-09T17:30:00.000Z", size: 280 },
-		{ saved: "2026-12-01T08:00:00.000Z", size: 100 },
+		{
+			author: "alex",
+			href: "https://cloud.example.com/v/1",
+			saved: "2026-12-09T17:30:00.000Z",
+			size: 280,
+		},
+		{
+			href: "https://cloud.example.com/v/0",
+			saved: "2026-12-01T08:00:00.000Z",
+			size: 100,
+		},
 	],
 };
 
@@ -56,6 +65,7 @@ describe("list_file_versions", () => {
 
 	it("pages through a long history", async () => {
 		const many = Array.from({ length: PAGE_SIZE + 3 }, (_, i) => ({
+			href: `https://cloud.example.com/v/${i}`,
 			saved: new Date(Date.UTC(2026, 0, 1, 0, PAGE_SIZE + 3 - i)).toISOString(),
 		}));
 		const { webdav } = fakeWebdav(tree, {

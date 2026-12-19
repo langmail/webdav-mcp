@@ -869,8 +869,17 @@ ${version("/remote.php/dav/versions/bob/versions/76/1797416000", "<d:getcontentl
 			}),
 			status: "ok",
 			versions: [
-				{ saved: "2026-12-16T10:19:52.000Z", size: 7 },
-				{ author: "alex", saved: "2026-12-16T10:19:49.000Z", size: 3 },
+				{
+					href: "https://cloud.example.com/remote.php/dav/versions/alex/versions/76/1797416392",
+					saved: "2026-12-16T10:19:52.000Z",
+					size: 7,
+				},
+				{
+					author: "alex",
+					href: "https://cloud.example.com/remote.php/dav/versions/alex/versions/76/1797416389",
+					saved: "2026-12-16T10:19:49.000Z",
+					size: 3,
+				},
 			],
 		});
 		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
@@ -969,5 +978,56 @@ ${version("/remote.php/dav/versions/alex/versions/76/1797416392/", "<d:getlastmo
 			).listVersions("/v.txt")
 		).toEqual({ status: "unreachable" });
 		expect(calls).toHaveLength(1);
+	});
+});
+
+describe("getVersion", () => {
+	const account = {
+		WEBDAV_PASSWORD: "secret",
+		WEBDAV_URL: "https://cloud.example.com/remote.php/dav/files/alex/Work/",
+		WEBDAV_USERNAME: "alex",
+	};
+	const saved = "2026-12-16T10:19:52.000Z";
+
+	it("GETs the version at its href, never following a redirect", async () => {
+		const { calls, fetchImpl } = stubFetch(new Response("old"));
+		const response = await createWebdav(account, fetchImpl).getVersion(
+			"/v.txt",
+			{
+				href: "https://cloud.example.com/remote.php/dav/versions/alex/versions/76/1797416392",
+				saved,
+			},
+			{ Range: "bytes=0-9" }
+		);
+		expect(await response.text()).toBe("old");
+		expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+			"GET https://cloud.example.com/remote.php/dav/versions/alex/versions/76/1797416392",
+		]);
+		expect(calls[0]?.redirect).toBe("manual");
+		expect(calls[0]?.headers.get("range")).toBe("bytes=0-9");
+		expect(calls[0]?.headers.get("authorization")).toBe(
+			`Basic ${Buffer.from("alex:secret").toString("base64")}`
+		);
+	});
+
+	it("says which version the server refused", async () => {
+		const { fetchImpl } = stubFetch(new Response("", { status: 404 }));
+		await expect(
+			createWebdav(account, fetchImpl).getVersion("/v.txt", {
+				href: "https://cloud.example.com/remote.php/dav/versions/alex/versions/76/1797416392",
+				saved,
+			})
+		).rejects.toThrow(`version of /v.txt saved at ${saved} with HTTP 404`);
+	});
+
+	it("sends nothing to another origin", async () => {
+		const { calls, fetchImpl } = stubFetch();
+		await expect(
+			createWebdav(account, fetchImpl).getVersion("/v.txt", {
+				href: "https://evil.example/remote.php/dav/versions/alex/versions/76/1",
+				saved,
+			})
+		).rejects.toThrow("not on the WebDAV server");
+		expect(calls).toEqual([]);
 	});
 });
