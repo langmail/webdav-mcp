@@ -52,7 +52,7 @@
 <a href="https://insiders.vscode.dev/redirect/mcp/install?name=webdav-mcp&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22webdav-mcp%22%5D%2C%22env%22%3A%7B%22WEBDAV_URL%22%3A%22https%3A%2F%2Fcloud.example.com%2Fremote.php%2Fdav%2Ffiles%2Falex%2F%22%2C%22WEBDAV_USERNAME%22%3A%22alex%22%2C%22WEBDAV_PASSWORD%22%3A%22%3Capp%20password%3E%22%7D%7D"><img alt="Install in VS Code" src="https://img.shields.io/badge/VS_Code-Install_webdav--mcp-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white"></a>
 <a href="https://cursor.com/en/install-mcp?name=webdav-mcp&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIndlYmRhdi1tY3AiXSwiZW52Ijp7IldFQkRBVl9VUkwiOiJodHRwczovL2Nsb3VkLmV4YW1wbGUuY29tL3JlbW90ZS5waHAvZGF2L2ZpbGVzL2FsZXgvIiwiV0VCREFWX1VTRVJOQU1FIjoiYWxleCIsIldFQkRBVl9QQVNTV09SRCI6IjxhcHAgcGFzc3dvcmQ+In19"><img alt="Install in Cursor" src="https://cursor.com/deeplink/mcp-install-dark.svg" height="20"></a>
 
-The buttons add the server with placeholder settings: replace the URL, username and password with your own, or take the URL from [Supported servers](#supported-servers). You need [Node.js](https://nodejs.org) 20 or later for `npx`.
+The buttons add the server with placeholder settings: replace the URL, username and password with your own, or take the URL from [Supported servers](#supported-servers). You need [Node.js](https://nodejs.org) 22.20 or later in the 22 line, or 24.5 or later, to run it with `npx` (see [Requirements](#requirements)).
 
 <details>
 <summary><b>Claude Desktop</b></summary>
