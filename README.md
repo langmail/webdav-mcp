@@ -225,6 +225,7 @@ webdav-mcp reads its settings from its environment, which your MCP client sets f
 | `WEBDAV_USERNAME` | Yes | | The username to log in with |
 | `WEBDAV_PASSWORD` | Yes | | The password to log in with: an app password where your server offers one ([Credentials](#credentials)) |
 | `WEBDAV_ROOT` | No | | A folder under `WEBDAV_URL`, such as `/Documents`, that every tool is confined to. The agent sees it as `/`. |
+| `WEBDAV_ALLOW_HTTP` | No | `false` | `true` or `1` (case and spaces ignored) allows a plain `http://` `WEBDAV_URL` to a host other than this computer, which sends the password and files unencrypted ([Requirements](#requirements)). Anything else leaves it off. |
 | `MCP_ACCESS` | No | `everything` | What the agent may do: `read-only`, `no-delete` or `everything` ([Access levels](#access-levels)). The `--access` argument wins over it. |
 | `MCP_HOST` | No (`--http` only) | `127.0.0.1` | The address to listen on. `0.0.0.0` listens on every interface, which needs `MCP_AUTH_TOKEN`. |
 | `MCP_PORT` | No (`--http` only) | `PORT`, else `3000` | The TCP port to listen on |
