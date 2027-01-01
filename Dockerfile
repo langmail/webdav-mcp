@@ -1,5 +1,7 @@
 # Runs webdav-mcp with the Streamable HTTP transport (--http). It listens on
-# all interfaces, so it refuses to start without MCP_AUTH_TOKEN.
+# all interfaces, so it refuses to start without MCP_AUTH_TOKEN. `--stdio`
+# after the image's name runs it over stdio instead, as the Docker MCP
+# Catalog does.
 
 FROM node:26-alpine AS build
 WORKDIR /app
