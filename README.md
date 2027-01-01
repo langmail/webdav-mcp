@@ -187,6 +187,8 @@ docker run -d --name webdav-mcp -p 3000:3000 \
 
 Clients connect to `http://<host>:3000/mcp` with the token, and the image's health check asks `GET /health`. The rest of [Configuration](#configuration) goes in as `-e` settings too, such as `MCP_ACCESS=read-only`.
 
+To run the image over stdio instead, for a client that starts it itself, add `--stdio` after its name: `docker run -i --rm -e WEBDAV_URL=… ghcr.io/langmail/webdav-mcp --stdio`, which needs no `MCP_AUTH_TOKEN` and, like HTTP, leaves out the tools that reach local files, since those would be the container's.
+
 Next to a Nextcloud in Docker Compose, the server reaches Nextcloud by its service name inside the Compose network. That traffic is plain `http://` to another container, so it needs `WEBDAV_ALLOW_HTTP=true` ([Requirements](#requirements)), and Nextcloud has to trust that name as a domain:
 
 ```yaml
@@ -217,7 +219,7 @@ Compose reads `WEBDAV_PASSWORD` and `MCP_AUTH_TOKEN` from a `.env` file next to 
 
 ## Configuration
 
-webdav-mcp reads its settings from its environment, which your MCP client sets from the `env` block of its configuration, and its transport from the `--http` argument ([Over HTTP](#over-http)).
+webdav-mcp reads its settings from its environment, which your MCP client sets from the `env` block of its configuration, and its transport from the `--http` argument ([Over HTTP](#over-http)), which `--stdio` overrides ([With Docker](#with-docker)).
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |

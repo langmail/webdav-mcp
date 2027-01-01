@@ -17,13 +17,26 @@ import { createWebdav } from "./webdav.js";
 
 type Env = Record<string, string | undefined>;
 
-const wantsHttp = (argv: string[]): boolean =>
-	parseArgs({
+/**
+ * How to serve: over HTTP with `--http`, unless `--stdio` is there too. The
+ * Docker image's entrypoint passes `--http` first, so `--stdio` after the
+ * image's name runs it over stdio, as the Docker MCP Catalog does; its files
+ * are then the container's, not the user's, so no tool reaches them.
+ */
+export function readTransport(argv: string[]): {
+	http: boolean;
+	localFiles: boolean;
+} {
+	const { values } = parseArgs({
 		allowPositionals: true,
 		args: argv,
-		options: { http: { type: "boolean" } },
+		options: { http: { type: "boolean" }, stdio: { type: "boolean" } },
 		strict: false,
-	}).values.http === true;
+	});
+	const http = values.http === true;
+	const stdio = values.stdio === true;
+	return { http: http && !stdio, localFiles: !http };
+}
 
 function listeningUrl(server: Server): string {
 	const { address, family, port } = server.address() as AddressInfo;
@@ -63,7 +76,8 @@ export async function main(
 	}
 	const webdav = createWebdav(env);
 	const started = startLine(access.level, readConfig(env), offersPostQuantum());
-	if (wantsHttp(argv)) {
+	const transport = readTransport(argv);
+	if (transport.http) {
 		const http = parseHttpConfig(env);
 		if (!http.ok) {
 			console.error(http.message);
@@ -76,9 +90,15 @@ export async function main(
 	// serveStdio answers both protocol eras; clients load the server's skill
 	// only over 2026-07-28 and later, which a bare StdioServerTransport lacks.
 	// It builds the server on the first message, so report what fails there.
-	serveStdio(() => createServer(access.level, webdav), {
-		onerror: (error) => console.error(error),
-	});
+	serveStdio(
+		() =>
+			createServer(access.level, webdav, {
+				localFiles: transport.localFiles,
+			}),
+		{
+			onerror: (error) => console.error(error),
+		}
+	);
 	// stdout is the MCP transport, so the log goes to stderr.
 	console.error(started);
 }
